@@ -11,6 +11,11 @@ class Prefs(context: Context) {
         get() = sp.getString("host", DEFAULT_HOST) ?: DEFAULT_HOST
         set(v) = sp.edit().putString("host", v.trim().removePrefix("http://").removeSuffix("/")).apply()
 
+    /** Страна каталога Netflix (две буквы: US, DE, TR…) — где оформлена подписка. */
+    var netflixCountry: String
+        get() = sp.getString("netflix", "US") ?: "US"
+        set(v) = sp.edit().putString("netflix", v.trim().uppercase().take(2)).apply()
+
     /** Ссылка на плейлист IPTV (M3U). Пусто — берём файл playlist.m3u из папки приложения. */
     var playlistUrl: String
         get() = sp.getString("playlist", "") ?: ""

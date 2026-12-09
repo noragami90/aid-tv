@@ -432,7 +432,7 @@ fun toastSoon(ctx: android.content.Context) =
 
 // ---------- история ----------
 
-private fun ago(unix: Long): String {
+fun ago(unix: Long): String {
     if (unix <= 0) return ""
     val days = ((System.currentTimeMillis() / 1000 - unix) / 86400).toInt()
     return when {

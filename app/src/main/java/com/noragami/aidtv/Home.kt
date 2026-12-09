@@ -106,9 +106,17 @@ data class HeroView(
 )
 
 @Composable
-fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, onOpen: (KpItem) -> Unit) {
+fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, onYoutube: () -> Unit, onOpen: (KpItem) -> Unit) {
     val ctx = LocalContext.current
     val tvList by Iptv.channels.collectAsState()
+    val nfCountry = remember { Prefs(ctx).netflixCountry }
+    val netflix by androidx.compose.runtime.produceState(emptyList<NfTitle>(), nfCountry) {
+        value = runCatching { Netflix.trending(nfCountry) }.getOrDefault(emptyList())
+    }
+    val ytOn = YouTube.loggedIn
+    val youtube by androidx.compose.runtime.produceState(emptyList<YtVideo>(), ytOn) {
+        if (ytOn) value = runCatching { YouTube.subscriptionsFeed() }.getOrDefault(emptyList())
+    }
     val clock by rememberClock()
     LaunchedEffect(Unit) { Iptv.load() }
     val scope = rememberCoroutineScope()
@@ -159,6 +167,9 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
                         else item { Shelf("Сейчас в эфире · пример") { items(Demo.channels) { ChannelCard(it) } } }
                         if (r.watching.isNotEmpty()) item { Shelf("Продолжить просмотр") { items(r.watching, key = { it.id }) { KpWideCard(it) { onOpen(it) } } } }
                         item { Shelf("Приложения") { items(apps, key = { it.pkg }) { AppCard(it) { launch(it) } } } }
+                        if (youtube.isNotEmpty()) item { Shelf("YouTube · новое в подписках") { items(youtube, key = { it.id }) { v -> YtCard(v) { YouTube.open(ctx, v) } } } }
+                        else if (!ytOn && YouTube.configured) item { Shelf("YouTube") { item { YtConnectCard(onYoutube) } } }
+                        if (netflix.isNotEmpty()) item { Shelf("Netflix · в тренде") { items(netflix, key = { it.id }) { t -> NetflixCard(t) { Netflix.open(ctx, t) } } } }
                         if (r.movies.isNotEmpty()) item { Shelf("Новые фильмы") { items(r.movies, key = { it.id }) { KpPosterCard(it) { onOpen(it) } } } }
                         if (r.serials.isNotEmpty()) item { Shelf("Новые сериалы") { items(r.serials, key = { it.id }) { KpPosterCard(it) { onOpen(it) } } } }
                         if (r.popular.isNotEmpty()) item { Shelf("Популярные сериалы") { items(r.popular, key = { it.id }) { KpPosterCard(it) { onOpen(it) } } } }
@@ -167,6 +178,9 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
                         else item { Shelf("Сейчас в эфире · пример") { items(Demo.channels) { ChannelCard(it) } } }
                         item { Shelf("Продолжить просмотр · пример") { items(Demo.resume) { WideCard(it) } } }
                         item { Shelf("Приложения") { items(apps, key = { it.pkg }) { AppCard(it) { launch(it) } } } }
+                        if (youtube.isNotEmpty()) item { Shelf("YouTube · новое в подписках") { items(youtube, key = { it.id }) { v -> YtCard(v) { YouTube.open(ctx, v) } } } }
+                        else if (!ytOn && YouTube.configured) item { Shelf("YouTube") { item { YtConnectCard(onYoutube) } } }
+                        if (netflix.isNotEmpty()) item { Shelf("Netflix · в тренде") { items(netflix, key = { it.id }) { t -> NetflixCard(t) { Netflix.open(ctx, t) } } } }
                         item { Shelf("Новинки kino.pub · пример") { items(Demo.fresh) { PosterCard(it) } } }
                     }
                 }

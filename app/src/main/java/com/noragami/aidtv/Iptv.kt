@@ -239,8 +239,9 @@ object Iptv {
     private fun artQuery(title: String): String? {
         val m = Regex("""^\s*(х/ф|м/ф|т/с|м/с|д/ф|д/с|а/ф|фильм|сериал)\s*(.+)$""", RegexOption.IGNORE_CASE).find(title) ?: return null
         return m.groupValues[2].substringBefore('┆').substringBefore('|').substringBefore(" (")
-            .replace(Regex("""[«»"]"""), "")
-            .replace(Regex("""\s+\d+$"""), "")          // «Симпсоны 10» — номер сезона
+            .replace(Regex("""[«»"]"""), "").trim()
+            .replace(Regex("""\s+\d+(\s*(сезон|с\.).*)?$""", RegexOption.IGNORE_CASE), "")   // «Симпсоны 10», «Райский 2» — номер сезона
+            .replace(Regex("""\.\s*\d+\s*(-я\s*)?серия.*$""", RegexOption.IGNORE_CASE), "")    // «…. 5 серия»
             .trim().takeIf { it.length >= 2 }
     }
 
@@ -251,13 +252,20 @@ object Iptv {
         if (p.icon.isNotBlank()) return p.icon
         val q = artQuery(p.title) ?: return null
         arts[q]?.let { return it.ifBlank { null } }
-        if (!KinoPub.loggedIn) return null
         val found = artLock.withPermit {
-            arts[q] ?: try {
+            arts[q] ?: run {
                 val n = norm(q)
-                KinoPub.search(q).firstOrNull { k -> k.title.split(" / ").any { norm(it) == n } }
-                    ?.let { it.wide.ifBlank { it.poster } }.orEmpty()
-            } catch (e: Exception) { return null }
+                // 1) kino.pub — если вошли; 2) каталог JustWatch (русские названия, без входа)
+                val serial = Regex("""^\s*(т/с|м/с|д/с|сериал)""", RegexOption.IGNORE_CASE).containsMatchIn(p.title)
+                val kp = if (KinoPub.loggedIn) runCatching {
+                    KinoPub.search(q)
+                        .filter { k -> k.isSerial == serial && (k.title.split(" / ").any { norm(it) == n } || norm(k.original) == n) }
+                        // одно название бывает у разных работ: сначала российская (оригинал по-русски)
+                        .sortedByDescending { k -> k.original.isBlank() || k.original.any { it in 'а'..'я' || it in 'А'..'Я' } }
+                        .firstOrNull()?.let { it.wide.ifBlank { it.poster } }
+                }.getOrNull() else null
+                kp ?: runCatching { JustWatch.image(q) { norm(it) == n } }.getOrNull() ?: ""
+            }
         }
         arts[q] = found
         return found.ifBlank { null }

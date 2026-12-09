@@ -24,6 +24,9 @@ android {
         fun conf(k: String) = (System.getenv(k) ?: local.getProperty(k) ?: "").replace("\"", "")
         buildConfigField("String", "KINOPUB_CLIENT_ID", "\"${conf("KINOPUB_CLIENT_ID")}\"")
         buildConfigField("String", "KINOPUB_CLIENT_SECRET", "\"${conf("KINOPUB_CLIENT_SECRET")}\"")
+        // YouTube: OAuth-клиент Google типа «TV and Limited Input devices» (YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET).
+        buildConfigField("String", "YOUTUBE_CLIENT_ID", "\"${conf("YOUTUBE_CLIENT_ID")}\"")
+        buildConfigField("String", "YOUTUBE_CLIENT_SECRET", "\"${conf("YOUTUBE_CLIENT_SECRET")}\"")
     }
 
     // Постоянный ключ подписи — локально (aidtv.keystore, в .gitignore) или из
