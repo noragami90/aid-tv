@@ -179,7 +179,11 @@ object Netflix {
                                 var pick = named.filter(function(r){ return /для вас|for you|подборк/i.test(r.title); })[0]
                                         || named.filter(function(r){ return r.title && !/продолж|continue|мой список|my list/i.test(r.title); })[0]
                                         || named[0];
-                                Aid.result(JSON.stringify({ row: pick.title, items: items(pick.el), html: pick.el.outerHTML.slice(0, 1500) }));
+                                var its = items(pick.el);
+                                if (!its.length && ++n < 40) { pick.el.scrollIntoView(); setTimeout(go, 500); return; }
+                                var card = pick.el.querySelector('[data-uia="carousel-scroller"] img, [data-uia*="card"], [data-uia*="title"]');
+                                var cardHtml = card ? (card.closest('[data-uia*="card"], [data-uia*="item"], li') || card.parentElement || card).outerHTML.slice(0, 1800) : pick.el.querySelector('[data-uia="carousel-scroller"]').outerHTML.slice(800, 2600);
+                                Aid.result(JSON.stringify({ row: pick.title, items: its, html: cardHtml }));
                               }
                               go();
                             })();""".trimIndent(), null)
