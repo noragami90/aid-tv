@@ -56,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -165,7 +166,7 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
                 Backdrop(heroes[hi].tint, heroes[hi].image, Modifier.fillMaxWidth().height(380.dp).graphicsLayer { alpha = fade })
                 val live = remember(tvList) { Iptv.homeRow() }
                 LazyColumn(state = list, contentPadding = PaddingValues(top = 60.dp, bottom = 48.dp)) {
-                    item { HeroBlock(heroes[hi], hi, heroes.size, heroFocus) { state.hero = it } }
+                    item { HeroBlock(heroes[hi], hi, heroes.size, heroFocus, onFocus = { scope.launch { list.animateScrollToItem(0) } }) { state.hero = it } }
                     if (r != null) {
                         if (live.isNotEmpty()) item { Shelf("Сейчас в эфире") { items(live, key = { it.key }) { ch -> TvChannelCard(ch, clock) { TvActivity.play(ctx, live, live.indexOf(ch)) } } } }
                         else item { Shelf("Сейчас в эфире · пример") { items(Demo.channels) { ChannelCard(it) } } }
@@ -221,9 +222,11 @@ fun TopBar(tab: Int, onTab: (Int) -> Unit, onSettings: () -> Unit, solid: Boolea
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(5_000) } }
     val online = link == AidEvents.Link.ONLINE && state != "offline"
+    Box(Modifier.fillMaxWidth().height(if (solid) 84.dp else 60.dp).background(
+        if (solid) Brush.verticalGradient(0f to Bg, .62f to Bg.copy(alpha = .97f), 1f to Bg.copy(alpha = 0f))
+        else Brush.verticalGradient(listOf(Bg.copy(alpha = .92f), Bg.copy(alpha = 0f)))))
     Row(
         Modifier.fillMaxWidth().height(60.dp)
-            .background(if (solid) Brush.verticalGradient(listOf(Bg, Bg)) else Brush.verticalGradient(listOf(Bg.copy(alpha = .92f), Bg.copy(alpha = 0f))))
             .padding(horizontal = SIDE),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(20.dp),
@@ -293,7 +296,7 @@ fun Backdrop(tint: Color, image: String, modifier: Modifier) {
 }
 
 @Composable
-fun HeroBlock(h: HeroView, index: Int, count: Int, first: FocusRequester = remember { FocusRequester() }, onHero: (Int) -> Unit) {
+fun HeroBlock(h: HeroView, index: Int, count: Int, first: FocusRequester = remember { FocusRequester() }, onFocus: () -> Unit = {}, onHero: (Int) -> Unit) {
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     Column(Modifier.padding(start = SIDE, top = 45.dp).width(440.dp).height(290.dp)) {
         Text(h.source.uppercase(), color = Accent, fontSize = 10.sp, letterSpacing = 1.4.sp)
@@ -319,7 +322,8 @@ fun HeroBlock(h: HeroView, index: Int, count: Int, first: FocusRequester = remem
                         else -> false
                     }
                 }
-                HeroButton(label, if (i == 0) edge.focusRequester(first) else edge) { action() }
+                val f = edge.onFocusChanged { if (it.isFocused) onFocus() }
+                HeroButton(label, if (i == 0) f.focusRequester(first) else f) { action() }
             }
         }
         Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {

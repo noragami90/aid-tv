@@ -147,6 +147,17 @@ object Netflix {
                                 var rej = document.querySelector('#onetrust-reject-all-handler'); if (rej && n === 0) rej.click();
                                 if (n % 4 === 0) window.scrollBy(0, 400);
                                 var rows = Array.prototype.slice.call(document.querySelectorAll('.lolomoRow, [data-list-context]'));
+                                if (!rows.length && n === 6 && window.netflix && netflix.falcorCache && netflix.falcorCache.profilesList && !/SwitchProfile/.test(location.href)) {
+                                  // «Кто смотрит?»: заходим в первый взрослый профиль (обычно хозяина аккаунта)
+                                  var fc = netflix.falcorCache, ids = [];
+                                  Object.keys(fc.profilesList).filter(function(k){ return /^\d+$/.test(k); }).sort(function(a, b){ return a - b; }).forEach(function(k){
+                                    var v = fc.profilesList[k]; var ref = v && (v.value || v); if (ref && ref[1]) ids.push(ref[1]);
+                                  });
+                                  if (!ids.length) ids = Object.keys(fc.profiles || {});
+                                  var adult = ids.filter(function(g){ try { return !fc.profiles[g].summary.value.isKids; } catch (e) { return true; } });
+                                  var g = (adult[0] || ids[0]);
+                                  if (g) { location.href = '/SwitchProfile?tkn=' + g; return; }
+                                }
                                 if (!rows.length) { if (++n < 40) { setTimeout(go, 500); return; } var cls = {}; Array.prototype.slice.call(document.querySelectorAll('[class]')).forEach(function(e){ String(e.className).split(/\s+/).forEach(function(c){ if (/row|lolomo|profile|slider|title|gate|billboard/i.test(c)) cls[c] = 1; }); }); var fc = (window.netflix && netflix.falcorCache) ? Object.keys(netflix.falcorCache).join(',') : 'none'; Aid.result('ERR нет рядов: ' + location.pathname + ' | falcor=' + fc + ' | text=' + (document.body ? document.body.innerText.length : -1) + ' | ' + document.title + ' | links=' + document.querySelectorAll('a[href*="/watch/"], a[href*="/title/"]').length + ' | ' + Object.keys(cls).slice(0, 60).join(' ')); return; }
                                 var named = rows.map(function(r){
                                   var h = r.querySelector('.row-header-title, h2, [class*="rowHeader"]');
