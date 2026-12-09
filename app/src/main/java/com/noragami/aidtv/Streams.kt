@@ -147,7 +147,7 @@ object Netflix {
                                 var rej = document.querySelector('#onetrust-reject-all-handler'); if (rej && n === 0) rej.click();
                                 if (n % 4 === 0) window.scrollBy(0, 400);
                                 var rows = Array.prototype.slice.call(document.querySelectorAll('.lolomoRow, [data-list-context]'));
-                                if (!rows.length && n === 6 && window.netflix && netflix.falcorCache && netflix.falcorCache.profilesList && !/SwitchProfile/.test(location.href)) {
+                                if (!rows.length && n === 6 && window.netflix && netflix.falcorCache && netflix.falcorCache.profilesList ) {
                                   // «Кто смотрит?»: заходим в первый взрослый профиль (обычно хозяина аккаунта)
                                   var fc = netflix.falcorCache, ids = [];
                                   Object.keys(fc.profilesList).filter(function(k){ return /^\d+$/.test(k); }).sort(function(a, b){ return a - b; }).forEach(function(k){
@@ -156,7 +156,12 @@ object Netflix {
                                   if (!ids.length) ids = Object.keys(fc.profiles || {});
                                   var adult = ids.filter(function(g){ try { return !fc.profiles[g].summary.value.isKids; } catch (e) { return true; } });
                                   var g = (adult[0] || ids[0]);
-                                  if (g) { location.href = '/SwitchProfile?tkn=' + g; return; }
+                                  var name = ''; try { name = fc.profiles[g].summary.value.profileName; } catch (e) {}
+                                  // нажимаем на профиль на странице — так же, как человек
+                                  var el = Array.prototype.slice.call(document.querySelectorAll('a, button, [role=button], li, span, div'))
+                                    .filter(function(e){ return name && (e.innerText || '').trim() === name; })
+                                    .map(function(e){ return e.closest('a, button, [role=button], li') || e; })[0];
+                                  if (el) { el.click(); n = 0; setTimeout(go, 1500); return; }
                                 }
                                 if (!rows.length) { if (++n < 40) { setTimeout(go, 500); return; } var cls = {}; Array.prototype.slice.call(document.querySelectorAll('[class]')).forEach(function(e){ String(e.className).split(/\s+/).forEach(function(c){ if (/row|lolomo|profile|slider|title|gate|billboard/i.test(c)) cls[c] = 1; }); }); var fc = (window.netflix && netflix.falcorCache) ? Object.keys(netflix.falcorCache).join(',') : 'none'; Aid.result('ERR нет рядов: ' + location.pathname + ' | falcor=' + fc + ' | text=' + (document.body ? document.body.innerText.length : -1) + ' | ' + document.title + ' | links=' + document.querySelectorAll('a[href*="/watch/"], a[href*="/title/"]').length + ' | ' + Object.keys(cls).slice(0, 60).join(' ')); return; }
                                 var named = rows.map(function(r){
