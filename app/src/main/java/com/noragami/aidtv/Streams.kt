@@ -136,7 +136,7 @@ object Netflix {
                             (function(){
                               var n = 0;
                               function items(row) {
-                                var as = Array.prototype.slice.call(row.querySelectorAll('a[href*="/watch/"], a[href*="/title/"]'));
+                                var as = Array.prototype.slice.call(row.querySelectorAll('a[href*="/watch/"], a[href*="/title/"], a[href*="jbv="]'));
                                 if (!as.length) return Array.prototype.slice.call(row.querySelectorAll('img')).map(function(img){
                                   var box = img.closest('[data-id], [data-video-id], [data-title-id], [id]') || img;
                                   var raw = box.getAttribute('data-id') || box.getAttribute('data-video-id') || box.getAttribute('data-title-id') || box.id || '';
@@ -144,7 +144,7 @@ object Netflix {
                                   return { id: m ? m[1] : '', title: img.getAttribute('alt') || '', image: img.currentSrc || img.src || '' };
                                 }).filter(function(x){ return x.title; });
                                 return as.map(function(a){
-                                  var m = (a.getAttribute('href') || '').match(/(?:watch|title)\/(\d+)/);
+                                  var hm = (a.getAttribute('href') || '').match(/(?:watch|title)\/(\d+)|jbv=(\d+)/); var m = hm ? [hm[0], hm[1] || hm[2]] : null;
                                   var img = a.querySelector('img') || (a.closest('.slider-item') || a).querySelector('img');
                                   var t = a.getAttribute('aria-label') || (img && img.getAttribute('alt')) || (a.innerText || '').trim();
                                   return { id: m ? m[1] : '', title: t || '', image: img ? (img.currentSrc || img.src || '') : '' };
@@ -181,9 +181,7 @@ object Netflix {
                                         || named[0];
                                 var its = items(pick.el);
                                 if (!its.length && ++n < 40) { pick.el.scrollIntoView(); setTimeout(go, 500); return; }
-                                var card = pick.el.querySelector('[data-uia="carousel-scroller"] img, [data-uia*="card"], [data-uia*="title"]');
-                                var cardHtml = card ? (card.closest('[data-uia*="card"], [data-uia*="item"], li') || card.parentElement || card).outerHTML.slice(0, 1800) : pick.el.querySelector('[data-uia="carousel-scroller"]').outerHTML.slice(800, 2600);
-                                Aid.result(JSON.stringify({ row: pick.title, items: its, html: cardHtml }));
+                                Aid.result(JSON.stringify({ row: pick.title, items: its }));
                               }
                               go();
                             })();""".trimIndent(), null)
