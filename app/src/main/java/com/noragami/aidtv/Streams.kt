@@ -69,75 +69,153 @@ private fun openIn(ctx: Context, targets: List<Pair<String, String>>, fallback: 
         .onFailure { android.widget.Toast.makeText(ctx, "Приложение не установлено", android.widget.Toast.LENGTH_SHORT).show() }
 }
 
-// ======================= Netflix (каталог JustWatch) =======================
+// ======================= Netflix («Недавно смотрели») =======================
 
-data class NfTitle(val id: String, val title: String, val year: Int, val serial: Boolean, val desc: String,
-                   val image: String, val poster: String, val imdb: Double)
+data class NfRecent(val id: String, val title: String, val sub: String, val date: Long, val progress: Float, val image: String)
 
 /**
- * Что популярно на Netflix — из открытого каталога JustWatch (без ключа).
- * Смотреть — в приложении Netflix: открываем сразу страницу фильма.
+ * У Netflix нет открытого API. Пользователь сам входит на netflix.com внутри Аид ТВ (WebView, пароль мы не видим),
+ * а историю просмотров читаем тем же способом, что и сайт: /api/shakti/<сборка>/viewingactivity.
+ * Неофициально — может сломаться при обновлении сайта Netflix.
  */
 object Netflix {
-    private var cache: Pair<Long, List<NfTitle>>? = null
+    private const val HOME = "https://www.netflix.com"
+    private var cache: Pair<Long, List<NfRecent>>? = null
 
-    private fun img(path: String?, profile: String) = path?.takeIf { it.isNotBlank() }
-        ?.let { "https://images.justwatch.com" + it.replace("{profile}", profile).replace("{format}", "webp") }.orEmpty()
+    val loggedIn get() = runCatching { android.webkit.CookieManager.getInstance().getCookie(HOME).orEmpty().contains("NetflixId=") }.getOrDefault(false)
 
-    suspend fun trending(country: String): List<NfTitle> = withContext(Dispatchers.IO) {
-        cache?.let { (t, list) -> if (System.currentTimeMillis() - t < 3 * 3600_000L && list.isNotEmpty()) return@withContext list }
-        val q = """query P(${'$'}c: Country!, ${'$'}f: TitleFilter, ${'$'}first: Int!) { popularTitles(country: ${'$'}c, filter: ${'$'}f, first: ${'$'}first, sortBy: TRENDING) {
-            edges { node { objectType content(country: ${'$'}c, language: "ru") { title originalReleaseYear shortDescription posterUrl backdrops { backdropUrl } scoring { imdbScore } }
-            offers(country: ${'$'}c, platform: WEB, filter: {packages: ["nfx"]}) { standardWebURL } } } } }"""
-        val body = JSONObject().put("query", q).put("variables", JSONObject()
-            .put("c", country.uppercase().ifBlank { "US" }).put("first", 40)
-            .put("f", JSONObject().put("packages", JSONArray().put("nfx")))).toString()
-        val j = Request.Builder().url("https://apis.justwatch.com/graphql")
-            .post(body.toRequestBody("application/json".toMediaType())).json()
-        val edges = j.optJSONObject("data")?.optJSONObject("popularTitles")?.optJSONArray("edges") ?: JSONArray()
-        val out = (0 until edges.length()).mapNotNull { k ->
-            val n = edges.getJSONObject(k).optJSONObject("node") ?: return@mapNotNull null
-            val c = n.optJSONObject("content") ?: return@mapNotNull null
-            val offers = n.optJSONArray("offers") ?: JSONArray()
-            val url = (0 until offers.length()).map { offers.getJSONObject(it).optString("standardWebURL") }.firstOrNull { "netflix.com/title/" in it }
-                ?: return@mapNotNull null
-            NfTitle(
-                id = url.substringAfter("/title/").takeWhile { it.isDigit() },
-                title = c.optString("title"),
-                year = c.optInt("originalReleaseYear"),
-                serial = n.optString("objectType") == "SHOW",
-                desc = c.optString("shortDescription"),
-                image = img(c.optJSONArray("backdrops")?.optJSONObject(0)?.optString("backdropUrl"), "s1440"),
-                poster = img(c.optString("posterUrl"), "s332"),
-                imdb = c.optJSONObject("scoring")?.optDouble("imdbScore", 0.0)?.takeIf { !it.isNaN() } ?: 0.0,
-            )
-        }.filter { it.id.isNotBlank() }.distinctBy { it.id }
-        cache = System.currentTimeMillis() to out
-        out
+    fun logout() {
+        android.webkit.CookieManager.getInstance().removeAllCookies(null)
+        android.webkit.CookieManager.getInstance().flush()
+        cache = null
     }
 
-    fun open(ctx: Context, t: NfTitle) = openIn(ctx, listOf(
-        "com.netflix.ninja" to "netflix://title/${t.id}",                       // Netflix для Android TV
-        "com.netflix.mediaclient" to "https://www.netflix.com/title/${t.id}",   // телефоны и планшеты
-    ), "https://www.netflix.com/title/${t.id}")
+    /** Читает историю в невидимом WebView (там куки входа и сам сайт знает номер своей сборки). */
+    @android.annotation.SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
+    private suspend fun rawActivity(ctx: Context): String = withContext(Dispatchers.Main) {
+        kotlinx.coroutines.withTimeout(30_000) {
+            kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+                val web = android.webkit.WebView(ctx)
+                var done = false
+                fun finish(s: String) { if (!done) { done = true; web.post { web.destroy() }; cont.resumeWith(Result.success(s)) } }
+                web.settings.javaScriptEnabled = true
+                web.settings.domStorageEnabled = true
+                web.addJavascriptInterface(object {
+                    @android.webkit.JavascriptInterface fun result(s: String) = finish(s)
+                }, "Aid")
+                web.webViewClient = object : android.webkit.WebViewClient() {
+                    override fun onPageFinished(view: android.webkit.WebView, url: String) {
+                        if ("/login" in url) { finish("LOGIN"); return }
+                        view.evaluateJavascript("""
+                            (function(){
+                              try {
+                                var b = netflix.reactContext.models.serverDefs.data.BUILD_IDENTIFIER;
+                                fetch('/api/shakti/' + b + '/viewingactivity?pg=0&pgSize=60', {credentials:'include'})
+                                  .then(function(r){ return r.text(); })
+                                  .then(function(t){ Aid.result(t); })
+                                  .catch(function(e){ Aid.result('ERR ' + e); });
+                              } catch (e) { Aid.result('ERR ' + e); }
+                            })();""".trimIndent(), null)
+                    }
+                }
+                cont.invokeOnCancellation { web.post { web.destroy() } }
+                web.loadUrl("$HOME/viewingactivity")
+            }
+        }
+    }
+
+    suspend fun recent(ctx: Context): List<NfRecent> {
+        cache?.let { (t, list) -> if (System.currentTimeMillis() - t < 20 * 60_000L && list.isNotEmpty()) return list }
+        val raw = rawActivity(ctx)
+        if (raw == "LOGIN") { logout(); throw RuntimeException("Вход в Netflix устарел — войдите снова") }
+        if (raw.startsWith("ERR")) throw RuntimeException(raw.removePrefix("ERR "))
+        val items = JSONObject(raw).optJSONArray("viewedItems") ?: JSONArray()
+        val list = (0 until items.length()).map { items.getJSONObject(it) }.map { v ->
+            val series = v.optString("seriesTitle")
+            val isEp = series.isNotBlank()
+            val dur = v.optDouble("duration", 0.0)
+            NfRecent(
+                id = (if (isEp) v.optLong("series") else v.optLong("movieID")).toString(),
+                title = if (isEp) series else v.optString("title"),
+                sub = if (isEp) listOf(v.optString("seasonDescriptor"), v.optString("episodeTitle")).filter { it.isNotBlank() }.joinToString(" · ") else "Фильм",
+                date = v.optLong("date"),
+                progress = if (dur > 0) (v.optDouble("bookmark", 0.0) / dur).toFloat().coerceIn(0f, 1f) else 0f,
+                image = "",
+            )
+        }.distinctBy { it.id }.take(20)
+        // картинок в истории нет — берём кадр из каталога JustWatch по названию
+        val gate = Semaphore(4)
+        val withArt = coroutineScope {
+            list.map { r -> async { gate.withPermit {
+                val n = r.title.lowercase().replace('ё', 'е').replace(Regex("""[^\p{L}\p{N}]"""), "")
+                r.copy(image = runCatching { JustWatch.image(r.title) { it.lowercase().replace('ё', 'е').replace(Regex("""[^\p{L}\p{N}]"""), "") == n } }.getOrNull().orEmpty())
+            } } }.awaitAll()
+        }
+        cache = System.currentTimeMillis() to withArt
+        return withArt
+    }
+
+    fun open(ctx: Context, r: NfRecent) = openIn(ctx, listOf(
+        "com.netflix.ninja" to "netflix://title/${r.id}",                       // Netflix для Android TV
+        "com.netflix.mediaclient" to "https://www.netflix.com/title/${r.id}",   // телефоны и планшеты
+    ), "https://www.netflix.com/title/${r.id}")
 }
 
 @Composable
-fun NetflixCard(t: NfTitle, onClick: () -> Unit) {
+fun NetflixCard(r: NfRecent, onClick: () -> Unit) {
     Tile(onClick, Modifier.width(200.dp).height(112.dp), radius = 8) {
         Box(Modifier.fillMaxSize().background(Surf2), contentAlignment = Alignment.BottomStart) {
-            AsyncImage(t.image.ifBlank { t.poster }, t.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            if (r.image.isNotBlank()) AsyncImage(r.image, r.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             Column(
                 Modifier.fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .85f))))
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .88f))))
                     .padding(start = 10.dp, end = 10.dp, top = 22.dp, bottom = 9.dp),
             ) {
-                Text(t.title, color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(if (t.serial) "Сериал" else "Фильм", t.year.takeIf { it > 0 }?.toString(),
-                    t.imdb.takeIf { it > 0 }?.let { "IMDb %.1f".format(it) }).joinToString(" · "),
-                    color = Color(0xFFBDB7AF), fontSize = 9.sp)
+                Text(r.title, color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(r.sub, color = Color(0xFFBDB7AF), fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (r.progress > 0f) Box(Modifier.padding(top = 5.dp).fillMaxWidth().height(2.5.dp).background(Color.White.copy(alpha = .25f))) {
+                    Box(Modifier.fillMaxWidth(r.progress).height(2.5.dp).background(Accent))
+                }
             }
         }
+    }
+}
+
+/** Карточка «Подключить …» в ряду на главной. */
+@Composable
+fun ConnectCard(title: String, hint: String, onClick: () -> Unit) {
+    Tile(onClick, Modifier.width(200.dp).height(112.dp), radius = 8) {
+        Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.Center) {
+            Text(title, color = Ink, fontSize = 13.sp)
+            Text(hint, color = Mute, fontSize = 9.5.sp, modifier = Modifier.padding(top = 4.dp))
+        }
+    }
+}
+
+/** Вход на netflix.com: обычная страница Netflix во весь экран; как только вошли — назад. */
+@android.annotation.SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun NetflixLoginScreen(onDone: () -> Unit) {
+    Column(Modifier.fillMaxSize().background(Bg)) {
+        Text("Войдите в Netflix — Аид ТВ покажет, что вы недавно смотрели. Пароль вводится на сайте Netflix и в Аид ТВ не сохраняется.",
+            color = Mute, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp))
+        androidx.compose.ui.viewinterop.AndroidView({ c ->
+            android.webkit.WebView(c).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                android.webkit.CookieManager.getInstance().setAcceptCookie(true)
+                webViewClient = object : android.webkit.WebViewClient() {
+                    override fun onPageFinished(view: android.webkit.WebView, url: String) {
+                        if ("/browse" in url && Netflix.loggedIn) {   // после выбора профиля
+                            android.webkit.CookieManager.getInstance().flush()
+                            onDone()
+                        }
+                    }
+                }
+                loadUrl("https://www.netflix.com/login")
+                requestFocus()
+            }
+        }, Modifier.fillMaxSize())
     }
 }
 

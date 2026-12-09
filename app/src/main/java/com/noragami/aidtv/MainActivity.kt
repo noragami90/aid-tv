@@ -87,6 +87,7 @@ sealed interface Screen {
     data object Settings : Screen
     data object Login : Screen
     data object YtLogin : Screen
+    data object NfLogin : Screen
     data class Details(val item: KpItem) : Screen
 }
 
@@ -111,11 +112,12 @@ class MainActivity : ComponentActivity() {
                 val top = stack.lastOrNull()
                 Box(Modifier.fillMaxSize().background(Bg)) {
                     when (top) {
-                        null -> HomeScreen(home, onSettings = { stack += Screen.Settings }, onLogin = { stack += Screen.Login }, onYoutube = { stack += Screen.YtLogin },
+                        null -> HomeScreen(home, onSettings = { stack += Screen.Settings }, onLogin = { stack += Screen.Login }, onYoutube = { stack += Screen.YtLogin }, onNetflix = { stack += Screen.NfLogin },
                             onOpen = { stack += Screen.Details(it) })
-                        Screen.Settings -> SettingsScreen(onBack = { stack.removeLastOrNull() }, onLogin = { stack += Screen.Login }, onYoutube = { stack += Screen.YtLogin })
+                        Screen.Settings -> SettingsScreen(onBack = { stack.removeLastOrNull() }, onLogin = { stack += Screen.Login }, onYoutube = { stack += Screen.YtLogin }, onNetflix = { stack += Screen.NfLogin })
                         Screen.Login -> LoginScreen(onDone = { stack.clear() })
                         Screen.YtLogin -> YtLoginScreen(onDone = { stack.clear() })
+                        Screen.NfLogin -> NetflixLoginScreen(onDone = { stack.clear() })
                         is Screen.Details -> key(top.item.id, stack.size) { DetailsScreen(top.item) { stack += Screen.Details(it) } }
                     }
                 }
@@ -178,7 +180,7 @@ fun TextTile(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onLogin: () -> Unit, onYoutube: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onLogin: () -> Unit, onYoutube: () -> Unit, onNetflix: () -> Unit) {
     val ctx = LocalContext.current
     val prefs = remember { Prefs(ctx) }
     var host by remember { mutableStateOf(prefs.host) }
@@ -238,15 +240,10 @@ fun SettingsScreen(onBack: () -> Unit, onLogin: () -> Unit, onYoutube: () -> Uni
         }
         Panel(Modifier.fillMaxWidth()) {
             Label("Netflix")
-            var nf by remember { mutableStateOf(prefs.netflixCountry) }
-            Text("Страна каталога — где оформлена подписка (две буквы: US, DE, TR…)", color = Mute, fontSize = 14.sp)
-            BasicTextField(
-                value = nf, onValueChange = { nf = it.take(2) }, singleLine = true,
-                textStyle = TextStyle(color = Ink, fontSize = 16.sp), cursorBrush = SolidColor(Accent),
-                modifier = Modifier.width(120.dp).clip(RoundedCornerShape(10.dp)).background(Surf2).padding(12.dp),
-            )
+            var inNf by remember { mutableStateOf(Netflix.loggedIn) }
+            Text(if (inNf) "Вход выполнен — на главной ряд «Недавно смотрели»." else "Не подключено.", color = Ink, fontSize = 17.sp)
             Spacer(Modifier.height(12.dp))
-            TextTile("Сохранить") { prefs.netflixCountry = nf }
+            if (inNf) TextTile("Выйти") { Netflix.logout(); inNf = false } else TextTile("Войти на netflix.com", onNetflix)
         }
         Panel(Modifier.fillMaxWidth()) {
             Label("IPTV")
