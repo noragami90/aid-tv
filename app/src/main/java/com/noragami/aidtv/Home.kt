@@ -132,7 +132,7 @@ fun HomeScreen(onSettings: () -> Unit) {
                 )
             }
         }
-        TopBar(tab, onTab = { tab = it }, onSettings = onSettings)
+        TopBar(tab, onTab = { tab = it }, onSettings = onSettings, solid = tab != 0 || fade < .98f)
         AidCard(Modifier.align(Alignment.BottomCenter))
     }
 }
@@ -141,7 +141,7 @@ fun HomeScreen(onSettings: () -> Unit) {
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-fun TopBar(tab: Int, onTab: (Int) -> Unit, onSettings: () -> Unit) {
+fun TopBar(tab: Int, onTab: (Int) -> Unit, onSettings: () -> Unit, solid: Boolean = false) {
     val state by AidEvents.state.collectAsState()
     val link by AidEvents.link.collectAsState()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -149,7 +149,7 @@ fun TopBar(tab: Int, onTab: (Int) -> Unit, onSettings: () -> Unit) {
     val online = link == AidEvents.Link.ONLINE && state != "offline"
     Row(
         Modifier.fillMaxWidth().height(60.dp)
-            .background(Brush.verticalGradient(listOf(Bg.copy(alpha = .92f), Bg.copy(alpha = 0f))))
+            .background(if (solid) Brush.verticalGradient(listOf(Bg, Bg)) else Brush.verticalGradient(listOf(Bg.copy(alpha = .92f), Bg.copy(alpha = 0f))))
             .padding(horizontal = SIDE),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(20.dp),
