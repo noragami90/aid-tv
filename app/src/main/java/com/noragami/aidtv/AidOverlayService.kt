@@ -40,6 +40,7 @@ class AidOverlayService : LifecycleService() {
     override fun onCreate() {
         super.onCreate()
         startForegroundCompat()
+        TvRemote.init(this)
         AidEvents.start(Prefs(this).host)
         lifecycleScope.launch {
             combine(AidEvents.state, AidEvents.turn) { s, t -> s to t }.collect { (s, t) -> update(s, t) }

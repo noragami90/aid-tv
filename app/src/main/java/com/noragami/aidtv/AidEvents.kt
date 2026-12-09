@@ -10,6 +10,7 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
 /**
@@ -70,7 +71,7 @@ object AidEvents {
     private fun connect() {
         if (!running) return
         _link.value = Link.CONNECTING
-        val req = Request.Builder().url("ws://$host/api/events").build()
+        val req = Request.Builder().url("ws://$host/api/events?client=tv&name=" + java.net.URLEncoder.encode(android.os.Build.MODEL, "UTF-8")).build()
         ws = http.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 retryMs = 1000L
@@ -79,7 +80,8 @@ object AidEvents {
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 try {
-                    handle(JSONObject(text))
+                    val m = JSONObject(text)
+                    if (m.optString("type") == "tv") command(webSocket, m) else handle(m)
                 } catch (e: Exception) {
                     Log.w(TAG, "Не разобрал событие: ${e.message}")
                 }
@@ -103,6 +105,20 @@ object AidEvents {
             retryMs = (retryMs * 2).coerceAtMost(15_000L)
             if (socket === ws) connect()
         }.start()
+    }
+
+    private val cmdScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+
+    /** Команда для телевизора («включи на телевизоре…»): выполняем и отвечаем Аиду, что вышло. */
+    private fun command(socket: WebSocket, m: JSONObject) {
+        val id = m.optLong("id")
+        cmdScope.launch {
+            val r = JSONObject().put("id", id)
+            try { r.put("ok", true).put("text", TvRemote.run(m)) }
+            catch (e: TvRemote.Fail) { r.put("ok", false).put("text", e.message) }
+            catch (e: Exception) { Log.w(TAG, "Команда ${m.optString("cmd")}", e); r.put("ok", false).put("text", "Ошибка на телевизоре: ${e.message}") }
+            socket.send(JSONObject().put("tv_result", r).toString())
+        }
     }
 
     private fun handle(m: JSONObject) {

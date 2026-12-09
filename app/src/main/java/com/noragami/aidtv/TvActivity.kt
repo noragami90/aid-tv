@@ -288,9 +288,14 @@ class TvActivity : ComponentActivity() {
         return super.dispatchKeyEvent(e)
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::player.isInitialized) OwnPlayer.current = player
+    }
+
     override fun onStop() {
         super.onStop()
-        if (::player.isInitialized) player.pause()
+        if (::player.isInitialized) { player.pause(); if (OwnPlayer.current === player) OwnPlayer.current = null }
     }
 
     override fun onStart() {
@@ -308,7 +313,8 @@ class TvActivity : ComponentActivity() {
     companion object {
         fun play(context: Context, channels: List<TvChannel>, index: Int) {
             Pending.channels = channels
-            context.startActivity(Intent(context, TvActivity::class.java).putExtra("index", index.coerceAtLeast(0)))
+            context.startActivity(Intent(context, TvActivity::class.java).putExtra("index", index.coerceAtLeast(0))
+                .apply { if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
         }
     }
 }

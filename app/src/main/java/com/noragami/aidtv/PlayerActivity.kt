@@ -227,8 +227,13 @@ class PlayerActivity : ComponentActivity() {
         return view.dispatchKeyEvent(event) || super.dispatchKeyEvent(event)
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::player.isInitialized) OwnPlayer.current = player
+    }
+
     override fun onStop() {
-        if (::player.isInitialized) { mark(); player.pause() }
+        if (::player.isInitialized) { mark(); player.pause(); if (OwnPlayer.current === player) OwnPlayer.current = null }
         super.onStop()
     }
 
@@ -245,6 +250,7 @@ class PlayerActivity : ComponentActivity() {
         fun play(context: Context, item: KpItem, videos: List<KpVideo>, index: Int, start: Int = -1) {
             Pending.videos = videos
             context.startActivity(Intent(context, PlayerActivity::class.java)
+                .apply { if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
                 .putExtra("item", item.id).putExtra("title", item.title)
                 .putExtra("index", index).putExtra("start", start))
         }
