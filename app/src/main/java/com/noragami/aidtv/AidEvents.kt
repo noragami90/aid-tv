@@ -1,0 +1,135 @@
+package com.noragami.aidtv
+
+import android.util.Log
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+/**
+ * Что происходит у Аида — по тому же каналу, что и веб-интерфейс (/api/events):
+ * состояние колонки, реплики, музыка, таймеры. ТВ только смотрит и показывает.
+ */
+object AidEvents {
+    private const val TAG = "AidEvents"
+
+    enum class Link { OFF, CONNECTING, ONLINE, ERROR }
+
+    data class Turn(val id: Long, val user: String, val assistant: String, val alert: Boolean)
+    data class Media(val playing: Boolean, val kind: String, val title: String)
+    data class Timer(val id: String, val kind: String, val at: Double, val label: String)
+
+    private val _link = MutableStateFlow(Link.OFF)
+    val link: StateFlow<Link> = _link
+    /** offline | idle | listening | thinking | speaking */
+    private val _state = MutableStateFlow("offline")
+    val state: StateFlow<String> = _state
+    private val _turn = MutableStateFlow<Turn?>(null)
+    val turn: StateFlow<Turn?> = _turn
+    private val _media = MutableStateFlow(Media(false, "", ""))
+    val media: StateFlow<Media> = _media
+    private val _timers = MutableStateFlow<List<Timer>>(emptyList())
+    val timers: StateFlow<List<Timer>> = _timers
+    private val _missed = MutableStateFlow(0)
+    val missed: StateFlow<Int> = _missed
+
+    private val http = OkHttpClient.Builder()
+        .pingInterval(20, TimeUnit.SECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .build()
+
+    @Volatile private var ws: WebSocket? = null
+    @Volatile private var host = ""
+    @Volatile private var running = false
+    private var retryMs = 1000L
+    private val lock = Object()
+
+    fun start(h: String) {
+        synchronized(lock) {
+            if (running && h == host) return
+            host = h
+            running = true
+        }
+        ws?.close(1000, "restart")
+        connect()
+    }
+
+    fun stop() {
+        running = false
+        ws?.close(1000, "bye")
+        ws = null
+        _link.value = Link.OFF
+    }
+
+    private fun connect() {
+        if (!running) return
+        _link.value = Link.CONNECTING
+        val req = Request.Builder().url("ws://$host/api/events").build()
+        ws = http.newWebSocket(req, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                retryMs = 1000L
+                _link.value = Link.ONLINE
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                try {
+                    handle(JSONObject(text))
+                } catch (e: Exception) {
+                    Log.w(TAG, "Не разобрал событие: ${e.message}")
+                }
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = retry(webSocket)
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                Log.w(TAG, "Связь с Аидом: ${t.message}")
+                _link.value = Link.ERROR
+                retry(webSocket)
+            }
+        })
+    }
+
+    private fun retry(socket: WebSocket) {
+        if (socket !== ws || !running) return
+        _state.value = "offline"
+        Thread {
+            Thread.sleep(retryMs)
+            retryMs = (retryMs * 2).coerceAtMost(15_000L)
+            if (socket === ws) connect()
+        }.start()
+    }
+
+    private fun handle(m: JSONObject) {
+        when (m.optString("type")) {
+            "hello" -> {
+                _state.value = m.optString("state", "offline")
+                m.optJSONArray("dialog")?.let { d -> if (d.length() > 0) _turn.value = turn(d.getJSONObject(d.length() - 1)) }
+                m.optJSONObject("media")?.let { _media.value = media(it) }
+                m.optJSONArray("timers")?.let { _timers.value = timers(it) }
+                _missed.value = m.optInt("missed", 0)
+            }
+            "state", "station" -> _state.value = m.optString("state", _state.value)
+            "turn" -> m.optJSONObject("turn")?.let { _turn.value = turn(it) }
+            "media" -> _media.value = media(m)
+            "timers" -> _timers.value = timers(m.optJSONArray("items") ?: JSONArray())
+            "missed" -> _missed.value = m.optInt("count", 0)
+            "alarm" -> _turn.value = Turn(System.currentTimeMillis(), "", m.optString("text"), true)
+        }
+    }
+
+    private fun turn(t: JSONObject) = Turn(
+        t.optLong("id"), t.optString("user"), t.optString("assistant"), t.has("alert"))
+
+    private fun media(m: JSONObject) = Media(m.optBoolean("playing"), m.optString("kind"), m.optString("title"))
+
+    private fun timers(a: JSONArray) = (0 until a.length()).map {
+        val t = a.getJSONObject(it)
+        Timer(t.optString("id"), t.optString("kind"), t.optDouble("at"), t.optString("label"))
+    }
+}

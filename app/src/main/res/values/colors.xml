@@ -1,0 +1,8 @@
+<resources>
+    <!-- та же тёмная палитра, что у веб-интерфейса Аида: один приглушённый акцент -->
+    <color name="bg">#FF141312</color>
+    <color name="surface">#FF1C1B19</color>
+    <color name="ink">#FFEBE8E3</color>
+    <color name="mute">#FF8F8A83</color>
+    <color name="accent">#FFD49A76</color>
+</resources>
