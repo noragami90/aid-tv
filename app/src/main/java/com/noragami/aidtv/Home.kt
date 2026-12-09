@@ -123,6 +123,8 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
     var apps by remember { mutableStateOf(emptyList<TvApp>()) }
     LaunchedEffect(Unit) { apps = Apps.list(ctx) }
     val homeApps = remember(apps) { HomeApps.forHome(ctx, apps) }
+    val ytApp = remember(apps) { apps.firstOrNull { it.pkg == "com.google.android.youtube.tv" } ?: apps.firstOrNull { it.pkg == "com.google.android.youtube" } }
+    val nfApp = remember(apps) { apps.firstOrNull { it.pkg == "com.netflix.ninja" } ?: apps.firstOrNull { it.pkg == "com.netflix.mediaclient" } }
     val rows by KinoStore.rows.collectAsState()
     val error by KinoStore.error.collectAsState()
     LaunchedEffect(Unit) { KinoStore.load() }
@@ -168,9 +170,9 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
                         else item { Shelf("Сейчас в эфире · пример") { items(Demo.channels) { ChannelCard(it) } } }
                         if (r.watching.isNotEmpty()) item { Shelf("Продолжить просмотр") { items(r.watching, key = { it.id }) { KpWideCard(it) { onOpen(it) } } } }
                         item { Shelf("Приложения") { items(homeApps, key = { it.pkg }) { AppCard(it) { launch(it) } }; item { EditAppsCard(onEditApps) } } }
-                        if (youtube.isNotEmpty()) item { Shelf("YouTube · новое в подписках") { items(youtube, key = { it.id }) { v -> YtCard(v) { YouTube.open(ctx, v) } } } }
+                        if (youtube.isNotEmpty()) item { Shelf("YouTube · новое в подписках") { ytApp?.let { a -> item { AppIconCard(a) { launch(a) } } }; items(youtube, key = { it.id }) { v -> YtCard(v) { YouTube.open(ctx, v) } } } }
                         else if (!ytOn && YouTube.configured) item { Shelf("YouTube") { item { YtConnectCard(onYoutube) } } }
-                        if (netflix.isNotEmpty()) item { Shelf("Netflix · недавно смотрели") { items(netflix, key = { it.id }) { r -> NetflixCard(r) { Netflix.open(ctx, r) } } } }
+                        if (netflix.isNotEmpty()) item { Shelf("Netflix · недавно смотрели") { nfApp?.let { a -> item { AppIconCard(a) { launch(a) } } }; items(netflix, key = { it.id }) { r -> NetflixCard(r) { Netflix.open(ctx, r) } } } }
                         else if (!nfOn) item { Shelf("Netflix") { item { ConnectCard("Подключить Netflix", "Войдите на netflix.com — и здесь появится, что вы недавно смотрели", onNetflix) } } }
                         if (r.movies.isNotEmpty()) item { Shelf("Новые фильмы") { items(r.movies, key = { it.id }) { KpPosterCard(it) { onOpen(it) } } } }
                         if (r.serials.isNotEmpty()) item { Shelf("Новые сериалы") { items(r.serials, key = { it.id }) { KpPosterCard(it) { onOpen(it) } } } }
@@ -180,9 +182,9 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
                         else item { Shelf("Сейчас в эфире · пример") { items(Demo.channels) { ChannelCard(it) } } }
                         item { Shelf("Продолжить просмотр · пример") { items(Demo.resume) { WideCard(it) } } }
                         item { Shelf("Приложения") { items(homeApps, key = { it.pkg }) { AppCard(it) { launch(it) } }; item { EditAppsCard(onEditApps) } } }
-                        if (youtube.isNotEmpty()) item { Shelf("YouTube · новое в подписках") { items(youtube, key = { it.id }) { v -> YtCard(v) { YouTube.open(ctx, v) } } } }
+                        if (youtube.isNotEmpty()) item { Shelf("YouTube · новое в подписках") { ytApp?.let { a -> item { AppIconCard(a) { launch(a) } } }; items(youtube, key = { it.id }) { v -> YtCard(v) { YouTube.open(ctx, v) } } } }
                         else if (!ytOn && YouTube.configured) item { Shelf("YouTube") { item { YtConnectCard(onYoutube) } } }
-                        if (netflix.isNotEmpty()) item { Shelf("Netflix · недавно смотрели") { items(netflix, key = { it.id }) { r -> NetflixCard(r) { Netflix.open(ctx, r) } } } }
+                        if (netflix.isNotEmpty()) item { Shelf("Netflix · недавно смотрели") { nfApp?.let { a -> item { AppIconCard(a) { launch(a) } } }; items(netflix, key = { it.id }) { r -> NetflixCard(r) { Netflix.open(ctx, r) } } } }
                         else if (!nfOn) item { Shelf("Netflix") { item { ConnectCard("Подключить Netflix", "Войдите на netflix.com — и здесь появится, что вы недавно смотрели", onNetflix) } } }
                         item { Shelf("Новинки kino.pub · пример") { items(Demo.fresh) { PosterCard(it) } } }
                     }
@@ -417,6 +419,18 @@ fun AppCard(app: TvApp, onClick: () -> Unit) {
                 Spacer(Modifier.width(10.dp))
                 Text(app.label, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
+        }
+    }
+}
+
+/** Квадратная плитка-значок приложения в начале ряда (открыть приложение целиком). */
+@Composable
+fun AppIconCard(app: TvApp, onClick: () -> Unit) {
+    val icon = remember(app.pkg) { app.icon?.toBitmap(128, 128)?.asImageBitmap() }
+    Tile(onClick, Modifier.width(112.dp).height(112.dp), radius = 8) {
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            icon?.let { Image(it, app.label, Modifier.size(44.dp)) }
+            Text("Открыть", color = Mute, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
         }
     }
 }
