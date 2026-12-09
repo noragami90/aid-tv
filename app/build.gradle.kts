@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -16,7 +18,7 @@ android {
         versionName = "0.1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
         // Доступ приложения к API kino.pub (OAuth device flow). Не в коде: из секретов
         // GitHub (KINOPUB_CLIENT_ID / KINOPUB_CLIENT_SECRET) или из local.properties.
-        val local = java.util.Properties().apply {
+        val local = Properties().apply {
             rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
         }
         fun conf(k: String) = (System.getenv(k) ?: local.getProperty(k) ?: "").replace("\"", "")
