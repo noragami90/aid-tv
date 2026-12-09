@@ -47,6 +47,9 @@ data class KpVideo(
     val watched: Boolean,
 )
 
+/** Запись истории: что и когда смотрели последним в этом фильме/сериале. */
+data class KpHistory(val item: KpItem, val video: KpVideo, val lastSeen: Long)
+
 data class KpDetails(val item: KpItem, val videos: List<KpVideo>) {
     val seasons get() = videos.map { it.season }.distinct()
     /** С чего продолжить: первая недосмотренная (или начатая) серия. */
@@ -165,6 +168,21 @@ object KinoPub {
     suspend fun similar(id: Int) = io { list(get("/v1/items/similar", "id" to id)) }
 
     /** «Продолжить просмотр»: сериалы с новыми сериями и недосмотренные фильмы. */
+    /** История просмотров, по одной записи на фильм/сериал — самая свежая. */
+    suspend fun history(page: Int = 1): Pair<List<KpHistory>, Boolean> = io {
+        val j = get("/v1/history", "page" to page, "perpage" to 50)
+        val a = j.optJSONArray("history") ?: JSONArray()
+        val list = (0 until a.length()).mapNotNull { i ->
+            val h = a.optJSONObject(i) ?: return@mapNotNull null
+            val it = h.optJSONObject("item") ?: return@mapNotNull null
+            val m = h.optJSONObject("media") ?: JSONObject()
+            val v = video(m, m.optInt("snumber", 0)).copy(time = h.optInt("time", 0))
+            KpHistory(item(it), v, h.optLong("last_seen", 0))
+        }
+        val pg = j.optJSONObject("pagination")
+        list to (pg != null && pg.optInt("current", page) < pg.optInt("total", 0))
+    }
+
     suspend fun watching(): List<KpItem> = io {
         val serials = runCatching { list(get("/v1/watching/serials", "subscribed" to 1)) }.getOrDefault(emptyList())
         val movies = runCatching { list(get("/v1/watching/movies")) }.getOrDefault(emptyList())

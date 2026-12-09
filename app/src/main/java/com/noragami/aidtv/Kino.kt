@@ -397,3 +397,82 @@ fun NeedLogin() {
 
 fun toastSoon(ctx: android.content.Context) =
     Toast.makeText(ctx, "Это пример — войдите в kino.pub, и здесь будут настоящие фильмы", Toast.LENGTH_SHORT).show()
+
+
+// ---------- история ----------
+
+private fun ago(unix: Long): String {
+    if (unix <= 0) return ""
+    val days = ((System.currentTimeMillis() / 1000 - unix) / 86400).toInt()
+    return when {
+        days <= 0 -> "сегодня"
+        days == 1 -> "вчера"
+        days < 7 -> "$days дн. назад"
+        else -> java.text.SimpleDateFormat("d MMM", java.util.Locale("ru")).format(java.util.Date(unix * 1000))
+    }
+}
+
+@Composable
+fun HistoryCard(h: KpHistory, onClick: () -> Unit) {
+    val v = h.video
+    Column(Modifier.width(200.dp)) {
+        Tile(onClick, Modifier.width(200.dp).height(112.dp), radius = 8) {
+            Box(Modifier.fillMaxSize().background(Surf2), contentAlignment = Alignment.BottomStart) {
+                AsyncImage(v.thumb.ifBlank { h.item.wide.ifBlank { h.item.poster } }, h.item.title,
+                    Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                if (v.duration > 0 && v.time > 0) {
+                    Box(Modifier.fillMaxWidth().height(3.dp).background(Color.Black.copy(alpha = .5f))) {
+                        Box(Modifier.fillMaxWidth((v.time.toFloat() / v.duration).coerceIn(.02f, 1f)).height(3.dp).background(Accent))
+                    }
+                }
+            }
+        }
+        Text(h.item.title, color = Ink, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 7.dp))
+        val what = if (h.item.isSerial && v.number > 0) "С${v.season} Э${v.number}" else "Фильм"
+        val where = when {
+            v.duration > 0 && v.time >= v.duration - 60 -> "досмотрено"
+            v.time > 0 -> fmtTime(v.time) + (if (v.duration > 0) " из " + fmtDuration(v.duration) else "")
+            else -> ""
+        }
+        Text(listOf(what, where, ago(h.lastSeen)).filter { it.isNotBlank() }.joinToString(" · "),
+            color = Mute, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+fun HistoryScreen(onOpen: (KpItem) -> Unit) {
+    val items = remember { mutableStateListOf<KpHistory>() }
+    var page by remember { mutableIntStateOf(1) }
+    var more by remember { mutableStateOf(true) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    val grid = rememberLazyGridState()
+    val nearEnd by remember { derivedStateOf { (grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= grid.layoutInfo.totalItemsCount - 8 } }
+    LaunchedEffect(page) {
+        if (!KinoPub.loggedIn) return@LaunchedEffect
+        loading = true
+        try {
+            val (list, hasMore) = KinoPub.history(page)
+            items.addAll(list.filter { n -> items.none { x -> x.item.id == n.item.id } })
+            more = hasMore && list.isNotEmpty()
+        } catch (e: Exception) { error = e.message.orEmpty() }
+        loading = false
+    }
+    LaunchedEffect(nearEnd, loading) { if (nearEnd && !loading && more && items.isNotEmpty() && page < 40) page++ }
+    if (!KinoPub.loggedIn) { NeedLogin(); return }
+    Column(Modifier.fillMaxSize().padding(top = 60.dp)) {
+        when {
+            error.isNotBlank() && items.isEmpty() -> Text("kino.pub не ответил: $error", color = Mute, fontSize = 14.sp, modifier = Modifier.padding(48.dp))
+            loading && items.isEmpty() -> Text("Загружаю…", color = Mute, fontSize = 14.sp, modifier = Modifier.padding(48.dp))
+            !loading && items.isEmpty() -> Text("Пока ничего не смотрели", color = Mute, fontSize = 14.sp, modifier = Modifier.padding(48.dp))
+        }
+        LazyVerticalGrid(
+            state = grid,
+            columns = GridCells.Adaptive(200.dp),
+            contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 12.dp, bottom = 40.dp),
+            horizontalArrangement = Arrangement.spacedBy(13.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) { gridItems(items, key = { it.item.id }) { h -> HistoryCard(h) { onOpen(h.item) } } }
+    }
+}
