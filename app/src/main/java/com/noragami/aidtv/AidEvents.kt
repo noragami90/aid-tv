@@ -76,6 +76,7 @@ object AidEvents {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 retryMs = 1000L
                 _link.value = Link.ONLINE
+                sentPlaying = null
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -107,11 +108,29 @@ object AidEvents {
         }.start()
     }
 
+    /** Когда пришла последняя команда телевизору: оверлей показывает только такие разговоры. */
+    @Volatile var lastCommandAt = 0L
+    @Volatile private var sentPlaying: Boolean? = null
     private val cmdScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+
+    init {
+        // раз в 2 с: сообщаем Аиду, идёт ли на телевизоре кино — тогда его не перебивает звук из динамиков
+        cmdScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(2000)
+                val s = ws ?: continue
+                if (_link.value != Link.ONLINE) continue
+                val p = runCatching { TvRemote.playing() }.getOrDefault(false)
+                if (p != sentPlaying && s.send(JSONObject().put("tv_state", JSONObject().put("playing", p)).toString())) sentPlaying = p
+            }
+        }
+    }
+
 
     /** Команда для телевизора («включи на телевизоре…»): выполняем и отвечаем Аиду, что вышло. */
     private fun command(socket: WebSocket, m: JSONObject) {
         val id = m.optLong("id")
+        lastCommandAt = System.currentTimeMillis()
         cmdScope.launch {
             val r = JSONObject().put("id", id)
             try { r.put("ok", true).put("text", TvRemote.run(m)) }

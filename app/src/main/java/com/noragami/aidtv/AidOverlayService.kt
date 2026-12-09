@@ -58,21 +58,18 @@ class AidOverlayService : LifecycleService() {
             hide()
             return
         }
-        val active = state == "listening" || state == "thinking" || state == "speaking"
-        val fresh = turn != null && turn.id != shownTurn && (turn.assistant.isNotBlank() || turn.user.isNotBlank())
-        if (!active && !fresh) {
+        // Поверх кино — только разговор о самом телевизоре («включи на телевизоре…»):
+        // беседы с колонкой в другой комнате экран не касаются.
+        val forTv = System.currentTimeMillis() - AidEvents.lastCommandAt < 60_000
+        val fresh = turn != null && turn.id != shownTurn && turn.assistant.isNotBlank()
+        if (!forTv || !fresh) {
             scheduleHide(6000)
             return
         }
-        val head = when (state) {
-            "listening" -> "Слушаю…"
-            "thinking" -> turn?.user?.takeIf { it.isNotBlank() }?.let { "«$it»" } ?: "Думаю…"
-            else -> turn?.user?.takeIf { it.isNotBlank() }?.let { "«$it»" } ?: "Аид"
-        }
-        val text = if (state == "listening") "" else turn?.assistant.orEmpty()
-        show(head, text)
-        if (turn != null) shownTurn = turn.id
-        if (!active) scheduleHide(9000) else hideJob?.cancel()
+        val head = turn!!.user.takeIf { it.isNotBlank() }?.let { "«$it»" } ?: "Аид"
+        show(head, turn.assistant)
+        shownTurn = turn.id
+        scheduleHide(7000)
     }
 
     private fun show(head: String, text: String) {

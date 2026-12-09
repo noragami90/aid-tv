@@ -29,6 +29,10 @@ object TvRemote {
 
     class Fail(msg: String) : Exception(msg)
 
+    /** Играет ли что-то со звуком (наш плеер, Netflix, YouTube…): Аиду — чтобы звук кино не перебивал его ответы. */
+    fun playing(): Boolean = ::ctx.isInitialized &&
+        (ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager).isMusicActive
+
     suspend fun run(m: JSONObject): String = withContext(Dispatchers.Main) {
         if (!::ctx.isInitialized) throw Fail("Аид ТВ ещё запускается")
         when (m.optString("cmd")) {
