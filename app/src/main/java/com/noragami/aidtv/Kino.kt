@@ -307,36 +307,67 @@ fun EpisodeCard(v: KpVideo, onClick: () -> Unit) {
 
 // ---------- каталог и поиск ----------
 
-private val SORTS = listOf("Популярные" to "popular", "Новые" to "fresh", "Горячие" to "hot")
+private val SORTS = listOf(
+    "Популярные" to "popular", "Новые" to "fresh", "Горячие" to "hot",
+    "Рейтинг" to "rating-", "IMDb" to "imdb_rating-", "Кинопоиск" to "kinopoisk_rating-", "По году" to "year-",
+)
+
+/** Подразделы вкладки: «Фильмы» → фильмы, документальные, 4K, концерты; «Сериалы» → сериалы, ТВ-шоу, документальные. */
+private fun kindsFor(type: String) = if (type == "movie")
+    listOf("Фильмы" to "movie", "Документальные" to "documovie", "4K" to "4k", "3D" to "3d", "Концерты" to "concert")
+else listOf("Сериалы" to "serial", "ТВ-шоу" to "tvshow", "Документальные" to "docuserial")
 
 @Composable
 fun CatalogScreen(type: String, onOpen: (KpItem) -> Unit) {
+    val kinds = remember(type) { kindsFor(type) }
+    var kind by remember(type) { mutableIntStateOf(0) }
     var sort by remember(type) { mutableIntStateOf(0) }
-    val items = remember(type, sort) { mutableStateListOf<KpItem>() }
-    var page by remember(type, sort) { mutableIntStateOf(1) }
-    var loading by remember(type, sort) { mutableStateOf(false) }
-    var error by remember(type, sort) { mutableStateOf("") }
+    var genre by remember(type) { mutableStateOf<Int?>(null) }
+    val t = kinds[kind].second
+    val genres by androidx.compose.runtime.produceState(emptyList<Pair<Int, String>>(), t) {
+        value = runCatching { KinoPub.genres(t) }.getOrDefault(emptyList())
+    }
+    val items = remember(t, sort, genre) { mutableStateListOf<KpItem>() }
+    var page by remember(t, sort, genre) { mutableIntStateOf(1) }
+    var loading by remember(t, sort, genre) { mutableStateOf(false) }
+    var error by remember(t, sort, genre) { mutableStateOf("") }
     val grid = rememberLazyGridState()
     val nearEnd by remember { derivedStateOf { (grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= grid.layoutInfo.totalItemsCount - 12 } }
-    LaunchedEffect(type, sort, page) {
+    LaunchedEffect(t, sort, genre, page) {
         loading = true
         try {
-            val more = when (SORTS[sort].second) {
-                "fresh" -> KinoPub.fresh(type, page)
-                "hot" -> KinoPub.hot(type, page)
-                else -> KinoPub.popular(type, page)
+            val s = SORTS[sort].second
+            // «популярные/новые/горячие» без жанра — свои подборки kino.pub; остальное — общий каталог
+            val more = when {
+                genre == null && s == "fresh" -> KinoPub.fresh(t, page)
+                genre == null && s == "hot" -> KinoPub.hot(t, page)
+                genre == null && s == "popular" -> KinoPub.popular(t, page)
+                else -> KinoPub.items(t, when (s) { "fresh" -> "created-"; "hot" -> "watchers-"; "popular" -> "views-"; else -> s }, genre, page)
             }
             items.addAll(more.filter { m -> items.none { x -> x.id == m.id } })
+            if (more.isEmpty() && page == 1) error = "Ничего нет"
         } catch (e: Exception) { error = e.message.orEmpty() }
         loading = false
     }
     LaunchedEffect(nearEnd, loading) { if (nearEnd && !loading && items.isNotEmpty() && page < 30) page++ }
     if (!KinoPub.loggedIn) { NeedLogin(); return }
     Column(Modifier.fillMaxSize().padding(top = 60.dp)) {
-        Row(Modifier.padding(start = 48.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            SORTS.forEachIndexed { i, (name, _) -> Pill(name, i == sort) { sort = i } }
+        androidx.compose.foundation.lazy.LazyRow(
+            contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            kinds.forEachIndexed { i, (name, _) -> item { Pill(name, i == kind) { kind = i; genre = null } } }
+            item { Spacer(Modifier.width(20.dp)) }
+            SORTS.forEachIndexed { i, (name, _) -> item { Pill(name, i == sort) { sort = i } } }
         }
-        if (error.isNotBlank() && items.isEmpty()) Text("kino.pub не ответил: $error", color = Mute, fontSize = 14.sp, modifier = Modifier.padding(48.dp))
+        if (genres.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(
+            Modifier.padding(top = 4.dp, bottom = 6.dp),
+            contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            item { Pill("Все жанры", genre == null) { genre = null } }
+            for ((id, name) in genres) item(key = id) { Pill(name, genre == id) { genre = id } }
+        }
+        if (error.isNotBlank() && items.isEmpty()) Text(if (error == "Ничего нет") error else "kino.pub не ответил: $error",
+            color = Mute, fontSize = 14.sp, modifier = Modifier.padding(48.dp))
         PosterGrid(items, grid, onOpen)
     }
 }
