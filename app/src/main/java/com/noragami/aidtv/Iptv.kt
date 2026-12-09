@@ -138,7 +138,9 @@ object Iptv {
         val cache = File(ctx.filesDir, "epg.tsv")
         if (cache.exists()) {
             runCatching { epg.value = readCache(cache, ids) }
-            if (!force && System.currentTimeMillis() - cache.lastModified() < EPG_TTL && epg.value.isNotEmpty()) return
+            val needPast = list.any { it.archiveDays > 0 } &&
+                (epg.value.values.flatten().minOfOrNull { it.start } ?: Long.MAX_VALUE) > System.currentTimeMillis() - 86_400_000L
+            if (!force && !needPast && System.currentTimeMillis() - cache.lastModified() < EPG_TTL && epg.value.isNotEmpty()) return
         }
         epgStatus.value = "Обновляю программу передач…"
         try {
@@ -170,7 +172,8 @@ object Iptv {
         buf.reset()
         val stream = if (gz) GZIPInputStream(buf, 1 shl 16) else buf
         val now = System.currentTimeMillis()
-        val from = now - 6 * 3600_000L
+        val days = channels.value.maxOfOrNull { it.archiveDays }?.coerceIn(0, 7) ?: 0
+        val from = now - maxOf(6 * 3600_000L, days * 86_400_000L)  // для архива — назад на его глубину
         val to = now + 36 * 3600_000L
         val out = HashMap<String, ArrayList<Prog>>()
         val p = Xml.newPullParser()
@@ -221,6 +224,28 @@ object Iptv {
             if (c.size >= 5 && c[0] in ids) out.getOrPut(c[0]) { ArrayList() } += Prog(c[1].toLong(), c[2].toLong(), c[3], c[4])
         }
         return out
+    }
+
+    // ---------- архив ----------
+
+    /** Ссылка на запись передачи (Flussonic: video.m3u8 → video-<начало>-<длительность>.m3u8). */
+    fun archiveUrl(ch: TvChannel, p: Prog): String? {
+        if (ch.archiveDays <= 0) return null
+        val start = p.start / 1000
+        val dur = ((p.stop - p.start) / 1000).coerceAtLeast(60)
+        val q = ch.url.indexOf('?').let { if (it < 0) ch.url.length else it }
+        val base = ch.url.substring(0, q)
+        val tail = ch.url.substring(q)
+        val name = base.substringAfterLast('/')
+        val stem = name.substringBeforeLast('.', name).ifBlank { "index" }.let { if (it == "mpegts") "index" else it }
+        val ext = if (name.endsWith(".ts") || name == "mpegts") "ts" else "m3u8"
+        return base.substringBeforeLast('/') + "/$stem-$start-$dur.$ext" + tail
+    }
+
+    /** Передачи канала, которые можно смотреть из архива, и ближайшие будущие. */
+    fun guide(ch: TvChannel, t: Long = System.currentTimeMillis()): List<Prog> {
+        val from = t - ch.archiveDays * 86_400_000L
+        return epg.value[ch.tvgId].orEmpty().filter { it.stop > from && it.start < t + 12 * 3600_000L }
     }
 
     // ---------- что сейчас ----------

@@ -7,6 +7,13 @@ import android.os.Bundle
 import android.view.KeyEvent
 import android.view.WindowManager
 import android.widget.Toast
+import android.app.AlertDialog
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.media3.common.TrackSelectionOverride
 import androidx.activity.ComponentActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -35,6 +42,10 @@ class PlayerActivity : ComponentActivity() {
     private var videos: List<KpVideo> = emptyList()
     private var index = 0
     private var ticker: Job? = null
+    private var files: List<KpFile> = emptyList()
+    private var subs: List<Pair<String, String>> = emptyList()
+    private var quality = 0
+    private lateinit var bar: LinearLayout
 
     private fun hideBars() = WindowInsetsControllerCompat(window, window.decorView).run {
         hide(WindowInsetsCompat.Type.systemBars())
@@ -77,7 +88,18 @@ class PlayerActivity : ComponentActivity() {
             controllerShowTimeoutMs = 4000
             keepScreenOn = true
         }
-        setContentView(view)
+        bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(24), dp(20), dp(24), 0)
+            addView(barButton("Озвучка") { chooseAudio() })
+            addView(barButton("Качество") { chooseQuality() })
+            visibility = View.GONE
+        }
+        view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v -> bar.visibility = v })
+        setContentView(FrameLayout(this).apply {
+            addView(view, FrameLayout.LayoutParams(-1, -1))
+            addView(bar, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
+        })
         hideBars()
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
@@ -100,27 +122,84 @@ class PlayerActivity : ComponentActivity() {
         val v = videos[i]
         lifecycleScope.launch {
             try {
-                val (url, subs) = KinoPub.stream(v.id)
-                val name = if (v.season > 0) "$title · С${v.season} Э${v.number}" else title
-                val item = MediaItem.Builder()
-                    .setUri(url)
-                    .setMimeType(MimeTypes.APPLICATION_M3U8.takeIf { url.contains(".m3u8") })
-                    .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().setTitle(name).build())
-                    .setSubtitleConfigurations(subs.map { (lang, u) ->
-                        MediaItem.SubtitleConfiguration.Builder(Uri.parse(u))
-                            .setMimeType(MimeTypes.APPLICATION_SUBRIP).setLanguage(lang).setLabel(lang)
-                            .setSelectionFlags(0).build()
-                    })
-                    .build()
-                player.setMediaItem(item, startSec * 1000L)
-                player.prepare()
-                player.playWhenReady = true
+                val (f, s) = KinoPub.stream(v.id)
+                files = f; subs = s
+                quality = quality.coerceIn(0, files.size - 1)
+                load(startSec * 1000L)
                 startTicker()
             } catch (e: Exception) {
                 Toast.makeText(this@PlayerActivity, "kino.pub: ${e.message}", Toast.LENGTH_LONG).show()
                 finish()
             }
         }
+    }
+
+    /** Запускает текущее качество с позиции [posMs]. */
+    private fun load(posMs: Long) {
+        val v = videos[index]
+        val url = files[quality].url
+        val name = if (v.season > 0) "$title · С${v.season} Э${v.number}" else title
+        val item = MediaItem.Builder()
+            .setUri(url)
+            .setMimeType(MimeTypes.APPLICATION_M3U8.takeIf { url.contains(".m3u8") })
+            .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().setTitle(name).build())
+            .setSubtitleConfigurations(subs.map { (lang, u) ->
+                MediaItem.SubtitleConfiguration.Builder(Uri.parse(u))
+                    .setMimeType(MimeTypes.APPLICATION_SUBRIP).setLanguage(lang).setLabel(lang)
+                    .setSelectionFlags(0).build()
+            })
+            .build()
+        player.setMediaItem(item, posMs)
+        player.prepare()
+        player.playWhenReady = true
+    }
+
+    private fun chooseQuality() {
+        if (files.size < 2) { Toast.makeText(this, "Есть только ${files.firstOrNull()?.label ?: "одно качество"}", Toast.LENGTH_SHORT).show(); return }
+        dialog("Качество", files.map { it.label }, quality) { q ->
+            if (q != quality) { quality = q; load(player.currentPosition) }
+        }
+    }
+
+    private fun chooseAudio() {
+        val groups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        if (groups.isEmpty()) return
+        val names = videos[index].audios
+        val labels = groups.mapIndexed { i, g ->
+            names.getOrNull(i) ?: g.getTrackFormat(0).label ?: g.getTrackFormat(0).language?.uppercase() ?: "Дорожка ${i + 1}"
+        }
+        val cur = groups.indexOfFirst { it.isSelected }.coerceAtLeast(0)
+        dialog("Озвучка", labels, cur) { i ->
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .setOverrideForType(TrackSelectionOverride(groups[i].mediaTrackGroup, 0))
+                .build()
+        }
+    }
+
+    private fun dialog(title: String, items: List<String>, checked: Int, onPick: (Int) -> Unit) {
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(title)
+            .setSingleChoiceItems(items.toTypedArray(), checked) { d, w -> d.dismiss(); onPick(w) }
+            .show()
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun barButton(text: String, onClick: () -> Unit) = TextView(this).apply {
+        this.text = text
+        setTextColor(android.graphics.Color.WHITE)
+        textSize = 15f
+        setPadding(dp(16), dp(8), dp(16), dp(8))
+        isFocusable = true
+        isClickable = true
+        val shape = { c: Int -> android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(c) } }
+        background = android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), shape(0xFFEBE8E3.toInt()))
+            addState(intArrayOf(), shape(0x99000000.toInt()))
+        }
+        setOnFocusChangeListener { _, f -> setTextColor(if (f) 0xFF0F0E0D.toInt() else android.graphics.Color.WHITE) }
+        setOnClickListener { onClick() }
+        layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) }
     }
 
     private fun startTicker() {
@@ -139,6 +218,11 @@ class PlayerActivity : ComponentActivity() {
         // «Следующая серия» с пульта и кнопка Next в панели
         if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_MEDIA_NEXT && index + 1 < videos.size) {
             mark(); open(index + 1, 0); return true
+        }
+        val f = currentFocus
+        if (f != null && f.parent === bar) {
+            if (event.action == KeyEvent.ACTION_DOWN) view.showController()  // пока выбираем — панель не прячется
+            return super.dispatchKeyEvent(event)
         }
         return view.dispatchKeyEvent(event) || super.dispatchKeyEvent(event)
     }

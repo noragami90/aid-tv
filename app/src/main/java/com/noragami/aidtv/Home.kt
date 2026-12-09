@@ -91,7 +91,7 @@ import androidx.compose.foundation.lazy.grid.items as gridItems
 // Размеры — из макета 1920×1080 (design/home.html), поделённые на 2: на ТВ 1080p это 960×540 dp.
 private val SIDE = 48.dp
 private val GAP = 13.dp
-private val TABS = listOf("Поиск", "Главная", "Фильмы", "Сериалы", "История", "Каналы", "Приложения")
+private val TABS = listOf("Поиск", "Главная", "Каналы", "Фильмы", "Сериалы", "История", "Приложения")
 
 /** Что выбрано на главной — живёт дольше экрана (переживает «Назад» из карточки фильма). */
 class HomeState {
@@ -141,6 +141,10 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
             Demo.heroes.map { d -> HeroView(d.source + " · пример", d.title, d.meta, d.desc, d.tint, "", listOf("▶  Смотреть" to { toastSoon(ctx) })) }
     }
     val hi = state.hero.mod(heroes.size)
+    // баннер листается сам каждые 8 с; нажатие влево/вправо сбрасывает отсчёт
+    LaunchedEffect(hi, heroes.size, state.tab) {
+        if (state.tab == 1 && heroes.size > 1) { delay(8_000); state.hero = hi + 1 }
+    }
 
     Box(Modifier.fillMaxSize().background(Bg)) {
         when (state.tab) {
@@ -151,32 +155,32 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
                 LazyColumn(state = list, contentPadding = PaddingValues(top = 60.dp, bottom = 48.dp)) {
                     item { HeroBlock(heroes[hi], hi, heroes.size) { state.hero = it } }
                     if (r != null) {
-                        if (r.watching.isNotEmpty()) item { Shelf("Продолжить просмотр") { items(r.watching, key = { it.id }) { KpWideCard(it) { onOpen(it) } } } }
-                        item { Shelf("Приложения") { items(apps, key = { it.pkg }) { AppCard(it) { launch(it) } } } }
                         if (live.isNotEmpty()) item { Shelf("Сейчас в эфире") { items(live, key = { it.key }) { ch -> TvChannelCard(ch, clock) { TvActivity.play(ctx, live, live.indexOf(ch)) } } } }
                         else item { Shelf("Сейчас в эфире · пример") { items(Demo.channels) { ChannelCard(it) } } }
+                        if (r.watching.isNotEmpty()) item { Shelf("Продолжить просмотр") { items(r.watching, key = { it.id }) { KpWideCard(it) { onOpen(it) } } } }
+                        item { Shelf("Приложения") { items(apps, key = { it.pkg }) { AppCard(it) { launch(it) } } } }
                         if (r.movies.isNotEmpty()) item { Shelf("Новые фильмы") { items(r.movies, key = { it.id }) { KpPosterCard(it) { onOpen(it) } } } }
                         if (r.serials.isNotEmpty()) item { Shelf("Новые сериалы") { items(r.serials, key = { it.id }) { KpPosterCard(it) { onOpen(it) } } } }
                         if (r.popular.isNotEmpty()) item { Shelf("Популярные сериалы") { items(r.popular, key = { it.id }) { KpPosterCard(it) { onOpen(it) } } } }
                     } else {
-                        item { Shelf("Приложения") { items(apps, key = { it.pkg }) { AppCard(it) { launch(it) } } } }
-                        item { Shelf("Продолжить просмотр · пример") { items(Demo.resume) { WideCard(it) } } }
                         if (live.isNotEmpty()) item { Shelf("Сейчас в эфире") { items(live, key = { it.key }) { ch -> TvChannelCard(ch, clock) { TvActivity.play(ctx, live, live.indexOf(ch)) } } } }
                         else item { Shelf("Сейчас в эфире · пример") { items(Demo.channels) { ChannelCard(it) } } }
+                        item { Shelf("Продолжить просмотр · пример") { items(Demo.resume) { WideCard(it) } } }
+                        item { Shelf("Приложения") { items(apps, key = { it.pkg }) { AppCard(it) { launch(it) } } } }
                         item { Shelf("Новинки kino.pub · пример") { items(Demo.fresh) { PosterCard(it) } } }
                     }
                 }
             }
-            2 -> CatalogScreen("movie", onOpen)
-            3 -> CatalogScreen("serial", onOpen)
-            4 -> HistoryScreen(onOpen)
-            6 -> LazyVerticalGrid(
+            2 -> ChannelsScreen()
+            3 -> CatalogScreen("movie", onOpen)
+            4 -> CatalogScreen("serial", onOpen)
+            5 -> HistoryScreen(onOpen)
+            else -> LazyVerticalGrid(
                 columns = GridCells.Adaptive(150.dp),
                 contentPadding = PaddingValues(start = SIDE, end = SIDE, top = 80.dp, bottom = 40.dp),
                 horizontalArrangement = Arrangement.spacedBy(GAP),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) { gridItems(apps, key = { it.pkg }) { AppCard(it) { launch(it) } } }
-            else -> ChannelsScreen()
         }
         TopBar(state.tab, onTab = { state.tab = it }, onSettings = onSettings, solid = state.tab != 1 || fade < .98f)
         AidCard(Modifier.align(Alignment.BottomCenter))

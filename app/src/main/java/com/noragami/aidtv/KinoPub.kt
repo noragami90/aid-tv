@@ -45,7 +45,11 @@ data class KpVideo(
     val duration: Int,
     val time: Int,              // где остановились, с
     val watched: Boolean,
+    val audios: List<String> = emptyList(),   // «LostFilm · RUS», по порядку дорожек в потоке
 )
+
+/** Файл одного качества: «1080p» и ссылка. */
+data class KpFile(val label: String, val h: Int, val url: String)
 
 /** Запись истории: что и когда смотрели последним в этом фильме/сериале. */
 data class KpHistory(val item: KpItem, val video: KpVideo, val lastSeen: Long)
@@ -204,21 +208,27 @@ object KinoPub {
     }
 
     /** Ссылка на поток: HLS со всеми озвучками; качество — лучшее, что телевизор декодирует. */
-    suspend fun stream(mid: Int): Pair<String, List<Pair<String, String>>> = io {
+    /** Все качества (лучшее первым) и субтитры. */
+    suspend fun stream(mid: Int): Pair<List<KpFile>, List<Pair<String, String>>> = io {
         val j = get("/v1/items/media-links", "mid" to mid)
         val files = j.optJSONArray("files") ?: JSONArray()
         val hevc = hevcSupported
         val all = (0 until files.length()).map { files.getJSONObject(it) }
         val ok = all.filter { hevc || it.optString("codec") != "h265" }.ifEmpty { all }
-        val best = ok.maxByOrNull { it.optInt("h") } ?: throw KpError("Нет видео")
-        val urls = best.optJSONObject("url") ?: best.optJSONObject("urls") ?: JSONObject()
-        val url = listOf("hls4", "hls2", "hls", "http").firstNotNullOfOrNull { k -> urls.optString(k).takeIf { it.isNotBlank() } }
-            ?: throw KpError("Нет ссылки на видео")
+        val list = ok.mapNotNull { f ->
+            val urls = f.optJSONObject("url") ?: f.optJSONObject("urls") ?: JSONObject()
+            val url = listOf("hls4", "hls2", "hls", "http").firstNotNullOfOrNull { k -> urls.optString(k).takeIf { it.isNotBlank() } }
+                ?: return@mapNotNull null
+            val h = f.optInt("h")
+            val q = f.optString("quality").ifBlank { "${h}p" }
+            KpFile(q + if (f.optString("codec") == "h265") " · HEVC" else "", h, url)
+        }.sortedByDescending { it.h }.distinctBy { it.label }
+        if (list.isEmpty()) throw KpError("Нет ссылки на видео")
         val subs = j.optJSONArray("subtitles")?.let { a ->
             (0 until a.length()).map { a.getJSONObject(it) }.filter { !it.optBoolean("embed") }
                 .map { it.optString("lang") to it.optString("url") }.filter { it.second.isNotBlank() }
         } ?: emptyList()
-        url to subs
+        list to subs
     }
 
     /** Отметка, где остановились (как делает приложение kino.pub — раз в ~30 с). */
@@ -271,7 +281,17 @@ object KinoPub {
             title = j.optString("title"), thumb = j.optString("thumbnail"), duration = j.optInt("duration"),
             time = w?.optInt("time", 0) ?: 0,
             watched = (w?.optInt("status", -1) ?: -1) == 1 || j.optInt("watched", 0) == 1,
+            audios = j.optJSONArray("audios")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+                .sortedBy { it.optInt("index", 0) }.map { audioLabel(it) } } ?: emptyList(),
         )
+    }
+
+    private fun audioLabel(a: JSONObject): String {
+        val who = a.optJSONObject("author")?.optString("title")?.takeIf { it.isNotBlank() }
+            ?: a.optJSONObject("type")?.optString("title")?.takeIf { it.isNotBlank() }
+        val lang = a.optString("lang").uppercase().takeIf { it.isNotBlank() }
+        val ch = if (a.optInt("channels") >= 6) "5.1" else null
+        return listOfNotNull(who, lang, ch).joinToString(" · ").ifBlank { "Дорожка ${a.optInt("index", 0)}" }
     }
 }
 
