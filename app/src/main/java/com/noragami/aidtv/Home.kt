@@ -204,7 +204,8 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) { gridItems(apps, key = { it.pkg }) { AppCard(it) { launch(it) } } }
         }
-        TopBar(state.tab, onTab = { state.tab = it }, onSettings = onSettings, solid = state.tab != 1 || fade < .98f,
+        TopBar(state.tab, onTab = { state.tab = it }, onSettings = onSettings, solid = state.tab != 1 || list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 420,
+            onFocus = { if (state.tab == 1) scope.launch { list.animateScrollToItem(0) } },
             onDown = {
                 if (state.tab == 1) { scope.launch { list.scrollToItem(0); delay(60); runCatching { heroFocus.requestFocus() } }; true }
                 else false
@@ -217,7 +218,7 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-fun TopBar(tab: Int, onTab: (Int) -> Unit, onSettings: () -> Unit, solid: Boolean = false, onDown: () -> Boolean = { false }) {
+fun TopBar(tab: Int, onTab: (Int) -> Unit, onSettings: () -> Unit, solid: Boolean = false, onDown: () -> Boolean = { false }, onFocus: () -> Unit = {}) {
     val state by AidEvents.state.collectAsState()
     val link by AidEvents.link.collectAsState()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -237,7 +238,7 @@ fun TopBar(tab: Int, onTab: (Int) -> Unit, onSettings: () -> Unit, solid: Boolea
             TABS.forEachIndexed { i, name ->
                 Surface(
                     onClick = { onTab(i) },
-                    modifier = Modifier.tap { onTab(i) }.onPreviewKeyEvent { e ->
+                    modifier = Modifier.tap { onTab(i) }.onFocusChanged { if (it.isFocused) onFocus() }.onPreviewKeyEvent { e ->
                         e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown && onDown()
                     },
                     shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
@@ -253,7 +254,7 @@ fun TopBar(tab: Int, onTab: (Int) -> Unit, onSettings: () -> Unit, solid: Boolea
         Text(SimpleDateFormat("HH:mm", Locale("ru")).format(Date(now)), color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Light)
         Surface(
             onClick = onSettings,
-            modifier = Modifier.size(26.dp).tap(onSettings),
+            modifier = Modifier.size(26.dp).tap(onSettings).onFocusChanged { if (it.isFocused) onFocus() },
             shape = ClickableSurfaceDefaults.shape(CircleShape),
             colors = ClickableSurfaceDefaults.colors(
                 containerColor = Surf2, contentColor = Mute, focusedContainerColor = Ink, focusedContentColor = Bg),
