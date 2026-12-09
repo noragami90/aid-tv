@@ -121,19 +121,16 @@ object Netflix {
                         view.evaluateJavascript("""
                             (function(){
                               var n = 0;
-                              function build() {
-                                try { return netflix.reactContext.models.serverDefs.data.BUILD_IDENTIFIER; } catch (e) {}
-                                try { return netflix.appContext.state.model.models.serverDefs.data.BUILD_IDENTIFIER; } catch (e) {}
-                                var m = document.documentElement.innerHTML.match(/"BUILD_IDENTIFIER":"([^"]+)"/);
-                                return m ? m[1] : null;
-                              }
                               function go() {
-                                var b = build();
-                                if (!b) { if (++n < 20) { setTimeout(go, 500); return; } Aid.result('ERR нет BUILD_IDENTIFIER на ' + location.pathname); return; }
-                                fetch('/api/shakti/' + b + '/viewingactivity?pg=0&pgSize=60', {credentials:'include'})
-                                  .then(function(r){ return r.text(); })
-                                  .then(function(t){ Aid.result(t); })
-                                  .catch(function(e){ Aid.result('ERR ' + e); });
+                                var as = Array.prototype.slice.call(document.querySelectorAll('a[href*="/title/"]'));
+                                if (!as.length) { if (++n < 30) { setTimeout(go, 500); return; } Aid.result('ERR пусто на ' + location.pathname); return; }
+                                var out = as.map(function(a){
+                                  var row = a.closest('li') || a.parentElement && a.parentElement.parentElement || a;
+                                  var dt = row.querySelector('[class*="date"]');
+                                  var m = a.getAttribute('href').match(/title\/(\d+)/);
+                                  return { id: m ? m[1] : '', text: (a.innerText || '').trim(), date: dt ? dt.innerText.trim() : '' };
+                                }).filter(function(x){ return x.id && x.text; });
+                                Aid.result(JSON.stringify(out));
                               }
                               go();
                             })();""".trimIndent(), null)
@@ -151,20 +148,20 @@ object Netflix {
         android.util.Log.i("AidNetflix", "raw ${raw.length}: ${raw.take(300)}")
         if (raw == "LOGIN") { logout(); throw RuntimeException("Вход в Netflix устарел — войдите снова") }
         if (raw.startsWith("ERR")) throw RuntimeException(raw.removePrefix("ERR "))
-        val items = JSONObject(raw).optJSONArray("viewedItems") ?: JSONArray()
-        val list = (0 until items.length()).map { items.getJSONObject(it) }.map { v ->
-            val series = v.optString("seriesTitle")
-            val isEp = series.isNotBlank()
-            val dur = v.optDouble("duration", 0.0)
+        // строки страницы «Просмотренное»: «Сериал: Сезон 1: «Серия»» или просто название фильма
+        val rows = JSONArray(raw)
+        val list = (0 until rows.length()).map { rows.getJSONObject(it) }.map { v ->
+            val parts = v.optString("text").split(": ", limit = 2)
+            val isEp = parts.size == 2
             NfRecent(
-                id = (if (isEp) v.optLong("series") else v.optLong("movieID")).toString(),
-                title = if (isEp) series else v.optString("title"),
-                sub = if (isEp) listOf(v.optString("seasonDescriptor"), v.optString("episodeTitle")).filter { it.isNotBlank() }.joinToString(" · ") else "Фильм",
-                date = v.optLong("date"),
-                progress = if (dur > 0) (v.optDouble("bookmark", 0.0) / dur).toFloat().coerceIn(0f, 1f) else 0f,
+                id = v.optString("id"),
+                title = parts[0].trim(),
+                sub = if (isEp) parts[1].replace("\"", "").replace("«", "").replace("»", "").trim() else "Фильм",
+                date = 0L,
+                progress = 0f,
                 image = "",
-            )
-        }.distinctBy { it.id }.take(20)
+            ).let { r -> r to v.optString("date") }
+        }.distinctBy { it.first.title }.take(20).map { (r, d) -> if (d.isNotBlank() && !r.sub.contains(d)) r.copy(sub = listOf(r.sub, d).filter { it.isNotBlank() }.joinToString(" · ")) else r }
         // картинок в истории нет — берём кадр из каталога JustWatch по названию
         val gate = Semaphore(4)
         val withArt = coroutineScope {
