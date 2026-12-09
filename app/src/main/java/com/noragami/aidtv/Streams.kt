@@ -211,7 +211,7 @@ object Netflix {
     /** Открытая страница фильма на netflix.com: большой кадр 1280×720 и описание. */
     private suspend fun titlePage(id: String): Pair<String, String>? = withContext(Dispatchers.IO) {
         if (id.isBlank()) return@withContext null
-        val html = Request.Builder().url("$HOME/title/$id").header("User-Agent", UA).text()
+        val html = Request.Builder().url("$HOME/ru/title/$id").header("User-Agent", UA).header("Accept-Language", "ru-RU,ru;q=0.9").text()
         fun meta(prop: String) = Regex("""<meta[^>]+(?:property|name)="$prop"[^>]+content="([^"]*)"""").find(html)?.groupValues?.get(1)
             ?.let { android.text.Html.fromHtml(it, android.text.Html.FROM_HTML_MODE_LEGACY).toString() }.orEmpty()
         meta("og:image") to meta("og:description").ifBlank { meta("description") }
