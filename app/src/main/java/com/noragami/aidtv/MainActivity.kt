@@ -63,12 +63,13 @@ import java.util.Date
 import java.util.Locale
 
 // Палитра веб-интерфейса Аида (тёмная тема): спокойно, один приглушённый акцент
-val Bg = Color(0xFF141312)
+val Bg = Color(0xFF0F0E0D)
 val Surf = Color(0xFF1C1B19)
-val Surf2 = Color(0xFF242320)
+val Surf2 = Color(0xFF2A2825)
 val Ink = Color(0xFFEBE8E3)
 val Mute = Color(0xFF8F8A83)
 val Accent = Color(0xFFD49A76)
+val Dim = Color(0xFF6B665F)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -106,95 +107,6 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun HomeScreen(onSettings: () -> Unit) {
-    val ctx = LocalContext.current
-    var apps by remember { mutableStateOf(emptyList<TvApp>()) }
-    LaunchedEffect(Unit) { apps = Apps.list(ctx) }
-    Column(Modifier.fillMaxSize().padding(horizontal = 56.dp, vertical = 36.dp)) {
-        TopBar()
-        Spacer(Modifier.height(28.dp))
-        AidPanel()
-        Spacer(Modifier.height(36.dp))
-        RowTitle("Приложения")
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
-            items(apps, key = { it.pkg }) { app -> AppTile(app) { Apps.launch(ctx, app.pkg) } }
-        }
-        Spacer(Modifier.height(20.dp))
-        RowTitle("Аид ТВ")
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
-            item { TextTile("Настройки", onSettings) }
-        }
-    }
-}
-
-@Composable
-fun TopBar() {
-    val state by AidEvents.state.collectAsState()
-    val link by AidEvents.link.collectAsState()
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(5_000) } }
-    val status = when {
-        link != AidEvents.Link.ONLINE -> "Нет связи с Аидом"
-        state == "listening" -> "Слушает"
-        state == "thinking" -> "Думает"
-        state == "speaking" -> "Говорит"
-        state == "offline" -> "Колонка не на связи"
-        else -> "Ждёт имени"
-    }
-    val on = link == AidEvents.Link.ONLINE && state != "offline"
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(10.dp).clip(CircleShape).background(if (on) Accent else Mute))
-        Spacer(Modifier.width(12.dp))
-        Text("Аид", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.width(14.dp))
-        Text(status, color = Mute, fontSize = 18.sp)
-        Spacer(Modifier.weight(1f))
-        Column(horizontalAlignment = Alignment.End) {
-            Text(SimpleDateFormat("HH:mm", Locale("ru")).format(Date(now)), color = Ink, fontSize = 40.sp, fontWeight = FontWeight.Light)
-            Text(SimpleDateFormat("EEEE, d MMMM", Locale("ru")).format(Date(now)), color = Mute, fontSize = 16.sp)
-        }
-    }
-}
-
-@Composable
-fun AidPanel() {
-    val turn by AidEvents.turn.collectAsState()
-    val media by AidEvents.media.collectAsState()
-    val timers by AidEvents.timers.collectAsState()
-    val missed by AidEvents.missed.collectAsState()
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(timers) { while (timers.isNotEmpty()) { now = System.currentTimeMillis(); delay(1_000) } }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-        Panel(Modifier.weight(2f)) {
-            val t = turn
-            if (t == null || (t.user.isBlank() && t.assistant.isBlank())) {
-                Label("Аид")
-                Text("Скажите колонке: «Аид, включи на телевизоре…»", color = Mute, fontSize = 20.sp)
-            } else {
-                Label(if (t.alert) "Напоминание" else if (t.user.isNotBlank()) "«${t.user}»" else "Аид")
-                Text(t.assistant.ifBlank { "…" }, color = Ink, fontSize = 22.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
-            }
-            if (missed > 0) {
-                Spacer(Modifier.height(10.dp))
-                Text("Есть новое: $missed — спросите «что нового»", color = Accent, fontSize = 16.sp)
-            }
-        }
-        Panel(Modifier.weight(1f)) {
-            Label("Сейчас")
-            if (media.playing) Text(media.title, color = Ink, fontSize = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            else Text("Ничего не играет", color = Mute, fontSize = 18.sp)
-            for (tm in timers.take(3)) {
-                val left = ((tm.at * 1000 - now) / 1000).toLong().coerceAtLeast(0)
-                val txt = if (tm.kind == "timer") "%d:%02d".format(left / 60, left % 60)
-                else SimpleDateFormat("HH:mm", Locale("ru")).format(Date((tm.at * 1000).toLong()))
-                Spacer(Modifier.height(8.dp))
-                Text("${tm.label.ifBlank { if (tm.kind == "timer") "Таймер" else "Будильник" }} · $txt", color = Ink, fontSize = 17.sp)
-            }
-        }
-    }
-}
-
-@Composable
 fun Panel(modifier: Modifier, content: @Composable () -> Unit) {
     Column(modifier.clip(RoundedCornerShape(18.dp)).background(Surf).padding(horizontal = 26.dp, vertical = 22.dp)) { content() }
 }
@@ -210,34 +122,17 @@ fun RowTitle(text: String) = Text(text, color = Mute, fontSize = 16.sp)
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-fun Tile(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun Tile(onClick: () -> Unit, modifier: Modifier = Modifier, radius: Int = 12, content: @Composable () -> Unit) {
     Surface(
         onClick = onClick,
         modifier = modifier,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(radius.dp)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Surf, contentColor = Ink, focusedContainerColor = Surf2, focusedContentColor = Ink),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
         border = ClickableSurfaceDefaults.border(
-            focusedBorder = Border(BorderStroke(2.dp, Accent), shape = RoundedCornerShape(12.dp))),
+            focusedBorder = Border(BorderStroke(2.dp, Ink), shape = RoundedCornerShape(radius.dp))),
     ) { content() }
-}
-
-@Composable
-fun AppTile(app: TvApp, onClick: () -> Unit) {
-    Tile(onClick, Modifier.width(240.dp).height(135.dp)) {
-        val banner = app.banner
-        if (banner != null) {
-            Image(banner.toBitmap(320, 180).asImageBitmap(), app.label, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        } else {
-            Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                app.icon?.let { Image(it.toBitmap(96, 96).asImageBitmap(), null, Modifier.size(56.dp)) }
-                Spacer(Modifier.height(10.dp))
-                Text(app.label, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
 }
 
 @Composable

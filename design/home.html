@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Аид ТВ — макет главного экрана</title>
+<style>
+  :root {
+    --bg: #0f0e0d; --surf: #1c1b19; --surf2: #2a2825;
+    --ink: #f1eee9; --mute: #9a948c; --dim: #6b665f;
+    --accent: #d49a76;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { background: #000; height: 100%; overflow: hidden; font-family: "Segoe UI", Roboto, sans-serif; }
+  /* экран 1920×1080, вписан в окно */
+  #tv { width: 1920px; height: 1080px; position: absolute; left: 50%; top: 50%;
+        transform-origin: center; background: var(--bg); color: var(--ink); overflow: hidden; }
+
+  /* ---------- фон-герой ---------- */
+  .backdrop { position: absolute; inset: 0 0 auto 0; height: 760px; transition: background .6s; }
+  .backdrop::after { content: ""; position: absolute; inset: 0;
+    background: linear-gradient(90deg, var(--bg) 0%, rgba(15,14,13,.85) 32%, rgba(15,14,13,.1) 70%),
+                linear-gradient(0deg, var(--bg) 0%, rgba(15,14,13,0) 45%); }
+
+  /* ---------- верхняя панель ---------- */
+  .top { position: absolute; top: 0; left: 0; right: 0; height: 120px; display: flex; align-items: center;
+         padding: 0 96px; gap: 40px; z-index: 5; }
+  .orb { width: 52px; height: 52px; border-radius: 50%; position: relative; flex: none;
+         background: radial-gradient(circle at 50% 50%, var(--accent) 0 9px, transparent 10px);
+         border: 3px solid var(--accent); }
+  .orb.listen { animation: breathe 1.6s ease-in-out infinite; }
+  @keyframes breathe { 50% { box-shadow: 0 0 0 10px rgba(212,154,118,.18); } }
+  .tabs { display: flex; gap: 8px; }
+  .tab { padding: 12px 26px; border-radius: 999px; font-size: 26px; color: var(--mute); }
+  .tab.on { color: var(--ink); }
+  .tab.focus { background: var(--ink); color: var(--bg); }
+  .spacer { flex: 1; }
+  .weather { font-size: 26px; color: var(--mute); }
+  .clock { font-size: 34px; font-weight: 300; }
+  .avatar { width: 52px; height: 52px; border-radius: 50%; background: var(--surf2); display: grid; place-items: center; font-size: 22px; color: var(--mute); }
+
+  /* ---------- герой ---------- */
+  .hero { position: absolute; top: 210px; left: 96px; width: 880px; z-index: 2; }
+  .src { font-size: 20px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+  .title { font-size: 84px; font-weight: 600; line-height: 1.02; margin: 14px 0 18px; }
+  .meta { font-size: 24px; color: var(--mute); display: flex; gap: 18px; align-items: center; }
+  .badge { border: 1.5px solid var(--dim); border-radius: 6px; padding: 1px 9px; font-size: 19px; }
+  .desc { font-size: 25px; line-height: 1.45; color: #cfcac3; margin-top: 22px; max-width: 760px; }
+  .btns { display: flex; gap: 18px; margin-top: 36px; }
+  .btn { padding: 18px 34px; border-radius: 14px; font-size: 25px; background: rgba(255,255,255,.12); color: var(--ink); }
+  .btn.focus { background: var(--ink); color: var(--bg); }
+  .dots { display: flex; gap: 10px; margin-top: 40px; }
+  .dot { width: 10px; height: 10px; border-radius: 5px; background: var(--dim); }
+  .dot.on { width: 34px; background: var(--ink); }
+
+  /* ---------- ряды ---------- */
+  .rows { position: absolute; top: 700px; left: 0; right: 0; z-index: 3; transition: transform .35s ease; }
+  .row { margin-bottom: 34px; }
+  .row h3 { font-size: 26px; font-weight: 500; color: var(--mute); padding-left: 96px; margin-bottom: 18px; }
+  .strip { display: flex; gap: 26px; padding: 6px 96px; transition: transform .3s ease; }
+  .card { flex: none; border-radius: 16px; position: relative; overflow: hidden; background: var(--surf);
+          transition: transform .18s ease, box-shadow .18s ease; }
+  .card.focus { transform: scale(1.08); box-shadow: 0 0 0 4px var(--ink), 0 24px 50px rgba(0,0,0,.55); z-index: 2; }
+  .wide { width: 400px; height: 225px; }
+  .poster { width: 220px; height: 330px; }
+  .app { width: 300px; height: 169px; display: grid; place-items: center; font-size: 34px; font-weight: 700; }
+  .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 40px 20px 16px;
+         background: linear-gradient(0deg, rgba(0,0,0,.8), transparent); font-size: 22px; }
+  .cap small { display: block; color: #bdb7af; font-size: 18px; margin-top: 3px; }
+  .bar { position: absolute; left: 20px; right: 20px; bottom: 10px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.25); }
+  .bar i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+  .ch { width: 400px; height: 225px; padding: 22px 24px; display: flex; flex-direction: column; }
+  .ch .logo { width: 64px; height: 64px; border-radius: 14px; background: var(--surf2); display: grid; place-items: center;
+              font-size: 22px; font-weight: 700; color: var(--mute); }
+  .ch .now { margin-top: auto; font-size: 23px; }
+  .ch .when { color: var(--mute); font-size: 18px; margin-top: 4px; }
+  .ch .bar { position: static; margin-top: 12px; }
+
+  /* ---------- Аид ---------- */
+  .aid { position: absolute; left: 50%; bottom: 64px; transform: translate(-50%, 30px); opacity: 0;
+         width: 1100px; background: rgba(28,27,25,.94); border-radius: 26px; padding: 30px 40px; z-index: 10;
+         display: flex; gap: 30px; align-items: flex-start; transition: all .3s ease;
+         box-shadow: 0 30px 80px rgba(0,0,0,.6); }
+  .aid.show { opacity: 1; transform: translate(-50%, 0); }
+  .aid .q { color: var(--accent); font-size: 22px; }
+  .aid .a { font-size: 30px; line-height: 1.35; margin-top: 8px; }
+  .aid .chips { display: flex; gap: 12px; margin-top: 18px; }
+  .aid .chip { font-size: 20px; padding: 8px 18px; border-radius: 999px; background: var(--surf2); color: #d8d3cc; }
+
+  .hint { position: fixed; bottom: 10px; left: 12px; color: #777; font: 13px sans-serif; z-index: 20; }
+</style>
+</head>
+<body>
+<div id="tv">
+  <div class="backdrop" id="backdrop"></div>
+
+  <div class="top">
+    <div class="orb" id="orb"></div>
+    <div class="tabs" id="tabs">
+      <div class="tab on">Главная</div><div class="tab">Фильмы</div><div class="tab">Сериалы</div>
+      <div class="tab">Каналы</div><div class="tab">Приложения</div>
+    </div>
+    <div class="spacer"></div>
+    <div class="weather">☁ −4°</div>
+    <div class="clock" id="clock">10:52</div>
+    <div class="avatar">А</div>
+  </div>
+
+  <div class="hero">
+    <div class="src" id="hsrc">kino.pub · новинка</div>
+    <div class="title" id="htitle">Северный ветер</div>
+    <div class="meta" id="hmeta"><span>2026</span><span>Драма, приключения</span><span>2 ч 14 мин</span><span class="badge">16+</span><span>★ 8,1</span></div>
+    <div class="desc" id="hdesc">Смотритель маяка на далёком острове находит в шторм лодку без экипажа — и бортовой журнал, который заканчивается завтрашним днём.</div>
+    <div class="btns" id="btns">
+      <div class="btn">▶ Смотреть</div><div class="btn">Трейлер</div><div class="btn">＋ В закладки</div>
+    </div>
+    <div class="dots" id="dots"></div>
+  </div>
+
+  <div class="rows" id="rows"></div>
+
+  <div class="aid" id="aid">
+    <div class="orb listen"></div>
+    <div>
+      <div class="q">«Аид, что посмотреть вечером?»</div>
+      <div class="a">Вы не досмотрели «Тихую гавань» — осталось две серии. Из нового — «Северный ветер», драма на два часа.</div>
+      <div class="chips"><span class="chip">Продолжить «Тихую гавань»</span><span class="chip">Включить «Северный ветер»</span></div>
+    </div>
+  </div>
+</div>
+<div class="hint">←↑→↓ — фокус · Enter — выбрать · A — ответ Аида</div>
+
+<script>
+const G = (a, b) => `linear-gradient(135deg, ${a}, ${b})`;
+const heroes = [
+  { src: "kino.pub · новинка", t: "Северный ветер", m: ["2026", "Драма, приключения", "2 ч 14 мин", "16+", "★ 8,1"],
+    d: "Смотритель маяка на далёком острове находит в шторм лодку без экипажа — и бортовой журнал, который заканчивается завтрашним днём.",
+    bg: "radial-gradient(ellipse at 75% 40%, #4a6a7a 0%, #23323a 45%, #0f0e0d 80%)" },
+  { src: "Plex · ваша медиатека", t: "Тихая гавань", m: ["2025", "Сериал · 2 сезона", "Серия 6 из 8", "12+", "★ 7,8"],
+    d: "Маленький приморский город, одна пекарня и три поколения семьи, которые так и не научились разговаривать друг с другом.",
+    bg: "radial-gradient(ellipse at 75% 40%, #8a6a4a 0%, #3a2c20 45%, #0f0e0d 80%)" },
+  { src: "kino.pub · популярное", t: "Последний рейс", m: ["2024", "Триллер", "1 ч 52 мин", "18+", "★ 7,4"],
+    d: "Ночной поезд, двенадцать пассажиров и проводник, который знает о каждом чуть больше, чем следовало бы.",
+    bg: "radial-gradient(ellipse at 75% 40%, #6a3a4a 0%, #2c1a22 45%, #0f0e0d 80%)" },
+];
+const rows = [
+  { h: "Продолжить просмотр", kind: "wide", items: [
+    ["Тихая гавань", "С2 · Серия 6 · осталось 24 мин", G("#8a6a4a", "#3a2c20"), 62],
+    ["Горы молчат", "Осталось 51 мин", G("#4a5a7a", "#1e2633"), 30],
+    ["Кухня на троих", "С1 · Серия 3", G("#6a7a4a", "#2a3320"), 80],
+    ["Архипелаг", "Документальный · 2/5", G("#3a6a6a", "#182c2c"), 45],
+    ["Белый шум", "Осталось 12 мин", G("#7a4a6a", "#2c1a28"), 90]] },
+  { h: "Приложения", kind: "app", items: [
+    ["NETFLIX", "#141414", "#e50914"], ["YouTube", "#202020", "#fff"], ["Plex", "#1f2326", "#e5a00d"],
+    ["kino.pub", "#1b2a3a", "#fff"], ["IPTV", "#262320", "#d49a76"], ["Spotify", "#121212", "#1ed760"]] },
+  { h: "Сейчас в эфире", kind: "ch", items: [
+    ["1", "Утренние новости", "10:30 – 11:15", 48], ["РТ", "Документальный цикл «Океаны»", "10:00 – 11:00", 86],
+    ["ТНТ", "Комедийный сериал", "10:40 – 11:10", 40], ["Спорт", "Футбол. Обзор тура", "10:15 – 11:30", 30],
+    ["Кино", "«Долгая дорога»", "09:20 – 11:05", 88]] },
+  { h: "Новинки kino.pub", kind: "poster", items: [
+    ["Северный ветер", G("#4a6a7a", "#1a2228")], ["Последний рейс", G("#6a3a4a", "#22141a")], ["Соль", G("#7a7a6a", "#2a2a22")],
+    ["Город N", G("#4a4a7a", "#1a1a2c")], ["Пятый этаж", G("#7a5a3a", "#2c2014")], ["Лёд", G("#5a7a8a", "#1a262c")],
+    ["Сад", G("#4a7a5a", "#14281c")], ["Нить", G("#8a4a4a", "#2c1414")]] },
+];
+
+const R = document.getElementById("rows");
+rows.forEach((r, ri) => {
+  const row = document.createElement("div"); row.className = "row";
+  row.innerHTML = `<h3>${r.h}</h3><div class="strip"></div>`;
+  const s = row.querySelector(".strip");
+  r.items.forEach(it => {
+    const c = document.createElement("div"); c.className = "card " + r.kind;
+    if (r.kind === "wide") { c.style.background = it[2]; c.innerHTML = `<div class="cap">${it[0]}<small>${it[1]}</small></div><div class="bar"><i style="width:${it[3]}%"></i></div>`; }
+    if (r.kind === "app") { c.style.background = it[1]; c.style.color = it[2]; c.textContent = it[0]; }
+    if (r.kind === "ch") { c.innerHTML = `<div class="logo">${it[0]}</div><div class="now">${it[1]}</div><div class="when">${it[2]}</div><div class="bar"><i style="width:${it[3]}%"></i></div>`; }
+    if (r.kind === "poster") { c.style.background = it[1]; c.innerHTML = `<div class="cap">${it[0]}</div>`; }
+    s.appendChild(c);
+  });
+  R.appendChild(row);
+});
+
+// фокус: строка -2 = вкладки, -1 = кнопки героя, 0.. = ряды
+let fr = -1, fc = 0, hero = 0;
+const col = {};
+const tabs = [...document.querySelectorAll(".tab")], btns = [...document.querySelectorAll(".btn")];
+const strips = [...document.querySelectorAll(".strip")];
+function setHero(i) {
+  hero = (i + heroes.length) % heroes.length; const h = heroes[hero];
+  backdrop.style.background = h.bg; hsrc.textContent = h.src; htitle.textContent = h.t; hdesc.textContent = h.d;
+  hmeta.innerHTML = h.m.map((x, k) => k === 3 ? `<span class="badge">${x}</span>` : `<span>${x}</span>`).join("");
+  dots.innerHTML = heroes.map((_, k) => `<div class="dot ${k === hero ? "on" : ""}"></div>`).join("");
+}
+function render() {
+  document.querySelectorAll(".focus").forEach(e => e.classList.remove("focus"));
+  if (fr === -2) tabs[fc].classList.add("focus");
+  else if (fr === -1) btns[fc].classList.add("focus");
+  else {
+    const cards = strips[fr].children; cards[fc].classList.add("focus");
+    const w = cards[0].offsetWidth + 26; strips[fr].style.transform = `translateX(${-Math.max(0, fc - 2) * w}px)`;
+  }
+  // ряды уезжают вверх, когда фокус ниже героя
+  const shift = fr <= 0 ? 0 : [0, 330, 640, 960][fr];
+  R.style.transform = `translateY(${-shift}px)`;
+  document.querySelector(".hero").style.opacity = fr >= 1 ? 0 : 1;
+}
+addEventListener("keydown", e => {
+  const len = fr === -2 ? tabs.length : fr === -1 ? btns.length : strips[fr].children.length;
+  if (e.key === "ArrowRight") { if (fr === -1 && fc === len - 1) setHero(hero + 1); fc = Math.min(len - 1, fc + 1); }
+  if (e.key === "ArrowLeft") { if (fr === -1 && fc === 0) setHero(hero - 1); fc = Math.max(0, fc - 1); }
+  if (e.key === "ArrowDown" && fr < strips.length - 1) { col[fr] = fc; fr++; fc = col[fr] || 0; }
+  if (e.key === "ArrowUp" && fr > -2) { col[fr] = fc; fr--; fc = col[fr] || 0; }
+  if (e.key === "a" || e.key === "A" || e.key === "ф") aid.classList.toggle("show");
+  render(); e.preventDefault();
+});
+function fit() { const k = Math.min(innerWidth / 1920, innerHeight / 1080); tv.style.transform = `translate(-50%,-50%) scale(${k})`; }
+addEventListener("resize", fit); fit(); setHero(0); render();
+setInterval(() => { const d = new Date(); clock.textContent = d.toTimeString().slice(0, 5); }, 5000);
+</script>
+</body>
+</html>
