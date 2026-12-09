@@ -30,6 +30,7 @@ data class KpItem(
     val quality: Int,
     val duration: Int,          // секунды (у сериала — средняя серия)
     val newEpisodes: Int = 0,   // «Продолжить»: новых серий
+    val cast: String = "",      // актёры и режиссёр одной строкой
 ) {
     val isSerial get() = type.contains("serial") || type == "tvshow"
     val rating get() = if (kp > 0) kp else imdb
@@ -285,6 +286,7 @@ object KinoPub {
             quality = j.optInt("quality"),
             duration = dur?.optDouble("average", 0.0)?.toInt() ?: 0,
             newEpisodes = j.optInt("new", 0),
+            cast = j.optString("cast") + ", " + j.optString("director"),
         )
     }
 

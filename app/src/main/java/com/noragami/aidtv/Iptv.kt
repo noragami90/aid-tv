@@ -238,7 +238,8 @@ object Iptv {
     /** «х/ф Идеальный брат» → «Идеальный брат»: только фильмы, мультфильмы и сериалы. Иначе null. */
     private fun artQuery(title: String): String? {
         val m = Regex("""^\s*(х/ф|м/ф|т/с|м/с|д/ф|д/с|а/ф|фильм|сериал)\s*(.+)$""", RegexOption.IGNORE_CASE).find(title) ?: return null
-        return m.groupValues[2].substringBefore('┆').substringBefore('|').substringBefore(" (")
+        // «Симпсоны 30 ┊ 11»: после разделителя — номер серии (в программе встречаются ┊ ┆ ¦ |)
+        return m.groupValues[2].split(Regex("""[┊┆¦|│]"""))[0].substringBefore(" (")
             .replace(Regex("""[«»"]"""), "").trim()
             .replace(Regex("""\s+\d+(\s*(сезон|с\.).*)?$""", RegexOption.IGNORE_CASE), "")   // «Симпсоны 10», «Райский 2» — номер сезона
             .replace(Regex("""\.\s*\d+\s*(-я\s*)?серия.*$""", RegexOption.IGNORE_CASE), "")    // «…. 5 серия»
@@ -255,16 +256,21 @@ object Iptv {
         val found = artLock.withPermit {
             arts[q] ?: run {
                 val n = norm(q)
+                // «В ролях: Николай Наумов, Зоя Бербер…» — фамилии для проверки, что это та самая работа
+                val actors = Regex("""В ролях:\s*([^.]+)""").find(p.desc)?.groupValues?.get(1).orEmpty()
+                    .split(',').map { it.trim().substringAfterLast(' ').lowercase() }.filter { it.length >= 3 }.take(4)
                 // 1) kino.pub — если вошли; 2) каталог JustWatch (русские названия, без входа)
                 val serial = Regex("""^\s*(т/с|м/с|д/с|сериал)""", RegexOption.IGNORE_CASE).containsMatchIn(p.title)
                 val kp = if (KinoPub.loggedIn) runCatching {
                     KinoPub.search(q)
-                        .filter { k -> k.isSerial == serial && (k.title.split(" / ").any { norm(it) == n } || norm(k.original) == n) }
+                        .filter { k -> k.isSerial == serial && (norm(k.title) == n || norm(k.original) == n) }
+                        .filter { k -> actors.isEmpty() || actors.any { it in k.cast.lowercase() } }
                         // одно название бывает у разных работ: сначала российская (оригинал по-русски)
                         .sortedByDescending { k -> k.original.isBlank() || k.original.any { it in 'а'..'я' || it in 'А'..'Я' } }
                         .firstOrNull()?.let { it.wide.ifBlank { it.poster } }
                 }.getOrNull() else null
-                kp ?: runCatching { JustWatch.image(q) { norm(it) == n } }.getOrNull() ?: ""
+                // в JustWatch актёры латиницей — сверить нельзя, поэтому только для передач без списка актёров
+                kp ?: (if (actors.isEmpty()) runCatching { JustWatch.image(q) { norm(it) == n } }.getOrNull() else null) ?: ""
             }
         }
         arts[q] = found
