@@ -235,7 +235,7 @@ object Iptv {
     fun homeRow(limit: Int = 14): List<TvChannel> {
         val all = channels.value
         val recent = Prefs(ctx).recentChannels.mapNotNull { k -> all.firstOrNull { it.key == k } }
-        return (recent + all.filter { it.group != ADULT }).distinctBy { it.key }.take(limit)
+        return (recent + all).filter { it.group != ADULT }.distinctBy { it.key }.take(limit)
     }
 
     fun remember(ch: TvChannel) {

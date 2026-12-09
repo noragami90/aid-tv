@@ -53,6 +53,8 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import androidx.tv.material3.darkColorScheme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.lifecycle.lifecycleScope
 
 /**
  * Плеер IPTV: прямой эфир во весь экран. Вверх/вниз и кнопки каналов на пульте — соседний канал,
@@ -65,6 +67,7 @@ class TvActivity : ComponentActivity() {
     private var overlay by mutableStateOf(true)
     private var shownAt by mutableStateOf(0L)
     private var error by mutableStateOf("")
+    private var keep: kotlinx.coroutines.Job? = null
 
     private fun hideBars() = WindowInsetsControllerCompat(window, window.decorView).run {
         hide(WindowInsetsCompat.Type.systemBars())
@@ -164,7 +167,8 @@ class TvActivity : ComponentActivity() {
         index = (i + list.size) % list.size
         val ch = list[index]
         error = ""
-        Iptv.remember(ch)
+        keep?.cancel()
+        keep = lifecycleScope.launch { delay(10_000); Iptv.remember(ch) }  // в «недавние» — если смотрели, а не пролистали
         player.setMediaItem(
             MediaItem.Builder().setUri(ch.url)
                 .setMimeType(MimeTypes.APPLICATION_M3U8.takeIf { ch.url.contains(".m3u8") })
