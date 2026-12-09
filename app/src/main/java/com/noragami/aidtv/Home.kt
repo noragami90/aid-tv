@@ -111,7 +111,7 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
     val tvList by Iptv.channels.collectAsState()
     val nfOn = Netflix.loggedIn
     val netflix by androidx.compose.runtime.produceState(emptyList<NfRecent>(), nfOn) {
-        if (nfOn) value = runCatching { Netflix.recent(ctx) }.getOrDefault(emptyList())
+        if (nfOn) value = runCatching { Netflix.recent(ctx) }.onFailure { android.util.Log.w("AidNetflix", "recent", it) }.getOrDefault(emptyList())
     }
     val ytOn = YouTube.loggedIn
     val youtube by androidx.compose.runtime.produceState(emptyList<YtVideo>(), ytOn) {

@@ -117,15 +117,25 @@ object Netflix {
                 web.webViewClient = object : android.webkit.WebViewClient() {
                     override fun onPageFinished(view: android.webkit.WebView, url: String) {
                         if ("/login" in url) { finish("LOGIN"); return }
+                        android.util.Log.i("AidNetflix", "page $url")
                         view.evaluateJavascript("""
                             (function(){
-                              try {
-                                var b = netflix.reactContext.models.serverDefs.data.BUILD_IDENTIFIER;
+                              var n = 0;
+                              function build() {
+                                try { return netflix.reactContext.models.serverDefs.data.BUILD_IDENTIFIER; } catch (e) {}
+                                try { return netflix.appContext.state.model.models.serverDefs.data.BUILD_IDENTIFIER; } catch (e) {}
+                                var m = document.documentElement.innerHTML.match(/"BUILD_IDENTIFIER":"([^"]+)"/);
+                                return m ? m[1] : null;
+                              }
+                              function go() {
+                                var b = build();
+                                if (!b) { if (++n < 20) { setTimeout(go, 500); return; } Aid.result('ERR нет BUILD_IDENTIFIER на ' + location.pathname); return; }
                                 fetch('/api/shakti/' + b + '/viewingactivity?pg=0&pgSize=60', {credentials:'include'})
                                   .then(function(r){ return r.text(); })
                                   .then(function(t){ Aid.result(t); })
                                   .catch(function(e){ Aid.result('ERR ' + e); });
-                              } catch (e) { Aid.result('ERR ' + e); }
+                              }
+                              go();
                             })();""".trimIndent(), null)
                     }
                 }
@@ -138,6 +148,7 @@ object Netflix {
     suspend fun recent(ctx: Context): List<NfRecent> {
         cache?.let { (t, list) -> if (System.currentTimeMillis() - t < 20 * 60_000L && list.isNotEmpty()) return list }
         val raw = rawActivity(ctx)
+        android.util.Log.i("AidNetflix", "raw ${raw.length}: ${raw.take(300)}")
         if (raw == "LOGIN") { logout(); throw RuntimeException("Вход в Netflix устарел — войдите снова") }
         if (raw.startsWith("ERR")) throw RuntimeException(raw.removePrefix("ERR "))
         val items = JSONObject(raw).optJSONArray("viewedItems") ?: JSONArray()
