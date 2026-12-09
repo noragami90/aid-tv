@@ -129,6 +129,7 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
     val error by KinoStore.error.collectAsState()
     LaunchedEffect(Unit) { KinoStore.load() }
     val list = rememberLazyListState()
+    val heroFocus = remember { FocusRequester() }
     // фон-герой гаснет, когда ряды поднимаются
     val fade by remember {
         derivedStateOf {
@@ -164,7 +165,7 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
                 Backdrop(heroes[hi].tint, heroes[hi].image, Modifier.fillMaxWidth().height(380.dp).graphicsLayer { alpha = fade })
                 val live = remember(tvList) { Iptv.homeRow() }
                 LazyColumn(state = list, contentPadding = PaddingValues(top = 60.dp, bottom = 48.dp)) {
-                    item { HeroBlock(heroes[hi], hi, heroes.size) { state.hero = it } }
+                    item { HeroBlock(heroes[hi], hi, heroes.size, heroFocus) { state.hero = it } }
                     if (r != null) {
                         if (live.isNotEmpty()) item { Shelf("Сейчас в эфире") { items(live, key = { it.key }) { ch -> TvChannelCard(ch, clock) { TvActivity.play(ctx, live, live.indexOf(ch)) } } } }
                         else item { Shelf("Сейчас в эфире · пример") { items(Demo.channels) { ChannelCard(it) } } }
@@ -201,7 +202,11 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) { gridItems(apps, key = { it.pkg }) { AppCard(it) { launch(it) } } }
         }
-        TopBar(state.tab, onTab = { state.tab = it }, onSettings = onSettings, solid = state.tab != 1 || fade < .98f)
+        TopBar(state.tab, onTab = { state.tab = it }, onSettings = onSettings, solid = state.tab != 1 || fade < .98f,
+            onDown = {
+                if (state.tab == 1) { scope.launch { list.scrollToItem(0); delay(60); runCatching { heroFocus.requestFocus() } }; true }
+                else false
+            })
         AidCard(Modifier.align(Alignment.BottomCenter))
     }
 }
@@ -210,7 +215,7 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-fun TopBar(tab: Int, onTab: (Int) -> Unit, onSettings: () -> Unit, solid: Boolean = false) {
+fun TopBar(tab: Int, onTab: (Int) -> Unit, onSettings: () -> Unit, solid: Boolean = false, onDown: () -> Boolean = { false }) {
     val state by AidEvents.state.collectAsState()
     val link by AidEvents.link.collectAsState()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -228,7 +233,9 @@ fun TopBar(tab: Int, onTab: (Int) -> Unit, onSettings: () -> Unit, solid: Boolea
             TABS.forEachIndexed { i, name ->
                 Surface(
                     onClick = { onTab(i) },
-                    modifier = Modifier.tap { onTab(i) },
+                    modifier = Modifier.tap { onTab(i) }.onPreviewKeyEvent { e ->
+                        e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown && onDown()
+                    },
                     shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
                     colors = ClickableSurfaceDefaults.colors(
                         containerColor = Color.Transparent, contentColor = if (i == tab) Ink else Mute,
@@ -286,8 +293,7 @@ fun Backdrop(tint: Color, image: String, modifier: Modifier) {
 }
 
 @Composable
-fun HeroBlock(h: HeroView, index: Int, count: Int, onHero: (Int) -> Unit) {
-    val first = remember { FocusRequester() }
+fun HeroBlock(h: HeroView, index: Int, count: Int, first: FocusRequester = remember { FocusRequester() }, onHero: (Int) -> Unit) {
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     Column(Modifier.padding(start = SIDE, top = 45.dp).width(440.dp).height(290.dp)) {
         Text(h.source.uppercase(), color = Accent, fontSize = 10.sp, letterSpacing = 1.4.sp)

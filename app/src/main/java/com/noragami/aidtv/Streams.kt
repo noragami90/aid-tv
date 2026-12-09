@@ -113,6 +113,10 @@ object Netflix {
                 web.settings.javaScriptEnabled = true
                 web.settings.domStorageEnabled = true
                 web.settings.userAgentString = UA
+                // невидимому окну нужен размер, иначе Netflix не рисует ряды
+                web.measure(android.view.View.MeasureSpec.makeMeasureSpec(1600, android.view.View.MeasureSpec.EXACTLY),
+                    android.view.View.MeasureSpec.makeMeasureSpec(2400, android.view.View.MeasureSpec.EXACTLY))
+                web.layout(0, 0, 1600, 2400)
                 web.addJavascriptInterface(object {
                     @android.webkit.JavascriptInterface fun result(s: String) = finish(s)
                 }, "Aid")
@@ -132,6 +136,8 @@ object Netflix {
                                 }).filter(function(x){ return x.id && x.title; });
                               }
                               function go() {
+                                var rej = document.querySelector('#onetrust-reject-all-handler'); if (rej && n === 0) rej.click();
+                                if (n % 4 === 0) window.scrollBy(0, 400);
                                 var rows = Array.prototype.slice.call(document.querySelectorAll('.lolomoRow, [data-list-context]'));
                                 if (!rows.length) { if (++n < 40) { setTimeout(go, 500); return; } var cls = {}; Array.prototype.slice.call(document.querySelectorAll('[class]')).forEach(function(e){ String(e.className).split(/\s+/).forEach(function(c){ if (/row|lolomo|profile|slider|title|gate|billboard/i.test(c)) cls[c] = 1; }); }); Aid.result('ERR нет рядов: ' + location.pathname + ' | ' + document.title + ' | links=' + document.querySelectorAll('a[href*="/watch/"], a[href*="/title/"]').length + ' | ' + Object.keys(cls).slice(0, 60).join(' ')); return; }
                                 var named = rows.map(function(r){
@@ -216,6 +222,33 @@ fun ConnectCard(title: String, hint: String, onClick: () -> Unit) {
 }
 
 /** Вход на netflix.com: обычная страница Netflix во весь экран; как только вошли — назад. */
+/** Пульт на сайте: подсвечиваем поля, кнопки и ссылки по очереди, OK — нажать (на поле — открыть клавиатуру). */
+private const val REMOTE_JS = """
+(function(){
+  if (window.aidMove) return;
+  var st = document.createElement('style');
+  st.textContent = '.aid-f{outline:3px solid #D49A76 !important;outline-offset:3px !important;}';
+  document.head.appendChild(st);
+  var i = -1;
+  function list(){
+    return Array.prototype.slice.call(document.querySelectorAll('input:not([type=hidden]),button,a[href],[role=button],[tabindex]:not([tabindex="-1"])'))
+      .filter(function(e){ var r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !e.disabled; });
+  }
+  window.aidMove = function(d){
+    var l = list(); if (!l.length) return;
+    var cur = document.querySelector('.aid-f'); if (cur) { cur.classList.remove('aid-f'); i = l.indexOf(cur); }
+    i = Math.max(0, Math.min(l.length - 1, i + d));
+    var e = l[i]; e.classList.add('aid-f'); e.scrollIntoView({block:'center'});
+    if (e.tagName !== 'INPUT') e.focus();
+  };
+  window.aidPress = function(){
+    var e = document.querySelector('.aid-f'); if (!e) { aidMove(1); return 'none'; }
+    if (e.tagName === 'INPUT' && e.type !== 'checkbox' && e.type !== 'submit') { e.focus(); e.click(); return 'input'; }
+    e.click(); return 'click';
+  };
+})();
+"""
+
 @android.annotation.SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun NetflixLoginScreen(onDone: () -> Unit) {
@@ -239,6 +272,23 @@ fun NetflixLoginScreen(onDone: () -> Unit) {
                 webViewClient = object : android.webkit.WebViewClient() {
                     override fun onPageFinished(view: android.webkit.WebView, url: String) {
                         if ("/browse" in url || "/profiles" in url) inside = true
+                        view.evaluateJavascript(REMOTE_JS, null)
+                    }
+                }
+                val imm = c.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+                setOnKeyListener { v, code, e ->
+                    if (e.action != android.view.KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                    val web = v as android.webkit.WebView
+                    when (code) {
+                        android.view.KeyEvent.KEYCODE_DPAD_DOWN, android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> { web.evaluateJavascript("window.aidMove && aidMove(1)", null); true }
+                        android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_LEFT -> { web.evaluateJavascript("window.aidMove && aidMove(-1)", null); true }
+                        android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER -> {
+                            web.evaluateJavascript("window.aidPress && aidPress()") { r ->
+                                if (r?.contains("input") == true) { web.requestFocus(); imm.showSoftInput(web, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT) }
+                            }
+                            true
+                        }
+                        else -> false
                     }
                 }
                 loadUrl("https://www.netflix.com/login")
