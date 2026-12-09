@@ -93,8 +93,14 @@ sealed interface Screen {
 }
 
 class MainActivity : ComponentActivity() {
-    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
-        WebRemote.handle(event) || super.dispatchKeyEvent(event)
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        // кнопка настроек на пульте: стандартный лаунчер Google TV отключён — открываем настройки телевизора сами
+        if (event.keyCode == android.view.KeyEvent.KEYCODE_SETTINGS) {
+            if (event.action == android.view.KeyEvent.ACTION_UP) openTvSettings(this)
+            return true
+        }
+        return WebRemote.handle(event) || super.dispatchKeyEvent(event)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -185,6 +191,15 @@ fun TextTile(text: String, onClick: () -> Unit) {
     }
 }
 
+/** Настройки самого телевизора (или отдельный раздел, например Wi-Fi). */
+fun openTvSettings(ctx: android.content.Context, action: String = Settings.ACTION_SETTINGS) {
+    val tries = listOf(Intent(action), Intent(Settings.ACTION_SETTINGS),
+        Intent().setClassName("com.android.tv.settings", "com.android.tv.settings.MainSettings"))
+    for (i in tries) {
+        try { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return } catch (_: Exception) {}
+    }
+}
+
 @Composable
 fun SettingsScreen(onBack: () -> Unit, onLogin: () -> Unit, onYoutube: () -> Unit, onNetflix: () -> Unit) {
     val ctx = LocalContext.current
@@ -195,6 +210,13 @@ fun SettingsScreen(onBack: () -> Unit, onLogin: () -> Unit, onYoutube: () -> Uni
     LaunchedEffect(Unit) { while (true) { overlayOk = Settings.canDrawOverlays(ctx); delay(2_000) } }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 56.dp, vertical = 36.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Text("Настройки", color = Ink, fontSize = 30.sp)
+        Panel(Modifier.fillMaxWidth()) {
+            Label("Телевизор")
+            androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TextTile("Настройки телевизора") { openTvSettings(ctx) }
+                TextTile("Wi-Fi и сеть") { openTvSettings(ctx, Settings.ACTION_WIFI_SETTINGS) }
+            }
+        }
         Panel(Modifier.fillMaxWidth()) {
             Label("Адрес Аида (Pi)")
             BasicTextField(
