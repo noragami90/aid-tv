@@ -218,6 +218,7 @@ object Netflix {
                     progress = v.optDouble("progress", 0.0).toFloat().coerceIn(0f, 1f), image = v.optString("image"))
             }.distinctBy { it.id.ifBlank { it.title } }
         }
+        android.util.Log.i("AidNetflix", "rows: " + all.joinToString(" | ") { "${it.first} (${it.second.size}, prog ${it.second.count { r -> r.progress > 0f }})" })
         val cont = all.firstOrNull { Regex("продолж|continue", RegexOption.IGNORE_CASE).containsMatchIn(it.first) }
         val picks = all.firstOrNull { Regex("для вас|for you|подборк", RegexOption.IGNORE_CASE).containsMatchIn(it.first) }
             ?: all.firstOrNull { it !== cont && !Regex("мой список|my list", RegexOption.IGNORE_CASE).containsMatchIn(it.first) }
