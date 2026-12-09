@@ -11,6 +11,21 @@ class Prefs(context: Context) {
         get() = sp.getString("host", DEFAULT_HOST) ?: DEFAULT_HOST
         set(v) = sp.edit().putString("host", v.trim().removePrefix("http://").removeSuffix("/")).apply()
 
+    /** Ссылка на плейлист IPTV (M3U). Пусто — берём файл playlist.m3u из папки приложения. */
+    var playlistUrl: String
+        get() = sp.getString("playlist", "") ?: ""
+        set(v) = sp.edit().putString("playlist", v.trim()).apply()
+
+    /** Ссылка на программу передач (XMLTV). Пусто — url-tvg из плейлиста. */
+    var epgUrl: String
+        get() = sp.getString("epg", "") ?: ""
+        set(v) = sp.edit().putString("epg", v.trim()).apply()
+
+    /** Недавние каналы, свежие первыми. */
+    var recentChannels: List<String>
+        get() = (sp.getString("recent", "") ?: "").split('\u001F').filter { it.isNotBlank() }
+        set(v) = sp.edit().putString("recent", v.joinToString("\u001F")).apply()
+
     companion object {
         const val DEFAULT_HOST = "192.168.88.54:8081"
     }

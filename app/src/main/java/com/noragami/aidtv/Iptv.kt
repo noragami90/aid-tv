@@ -1,0 +1,248 @@
+package com.noragami.aidtv
+
+import android.content.Context
+import android.util.Xml
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.xmlpull.v1.XmlPullParser
+import java.io.BufferedInputStream
+import java.io.File
+import java.io.InputStream
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+import java.util.zip.GZIPInputStream
+
+/** Канал из плейлиста M3U. */
+data class TvChannel(
+    val key: String,        // стабильный ключ: имя + группа
+    val name: String,
+    val tvgId: String,
+    val logo: String,
+    val group: String,
+    val url: String,
+    val archiveDays: Int,
+)
+
+/** Передача из программы XMLTV; время — unix, мс. */
+data class Prog(val start: Long, val stop: Long, val title: String, val desc: String) {
+    fun progress(now: Long) = ((now - start).toFloat() / (stop - start).coerceAtLeast(1)).coerceIn(0f, 1f)
+}
+
+/**
+ * IPTV: плейлист M3U (ссылка из настроек или файл playlist.m3u в папке приложения)
+ * и программа передач XMLTV (ссылка из настроек или url-tvg из плейлиста).
+ * Программу разбираем потоком, оставляем только наши каналы на ~1,5 суток и кэшируем.
+ */
+object Iptv {
+    val channels = MutableStateFlow<List<TvChannel>>(emptyList())
+    val epg = MutableStateFlow<Map<String, List<Prog>>>(emptyMap())
+    val status = MutableStateFlow("")
+    val epgStatus = MutableStateFlow("")
+
+    const val ADULT = "Для взрослых"
+    private const val EPG_TTL = 12 * 3600_000L
+
+    private lateinit var ctx: Context
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
+    private var loading = false
+    private var tvgUrl = ""
+
+    fun init(c: Context) { if (!::ctx.isInitialized) ctx = c.applicationContext }
+
+    /** Файл, который можно положить с компьютера: adb push playlist.m3u <этот путь>. */
+    fun localFile(): File = File(ctx.getExternalFilesDir(null), "playlist.m3u")
+
+    val configured get() = Prefs(ctx).playlistUrl.isNotBlank() || localFile().exists()
+
+    fun load(force: Boolean = false) {
+        if (loading || (!force && channels.value.isNotEmpty())) return
+        loading = true
+        scope.launch {
+            try {
+                val prefs = Prefs(ctx)
+                val text = when {
+                    prefs.playlistUrl.isNotBlank() -> {
+                        status.value = "Загружаю плейлист…"
+                        val cache = File(ctx.filesDir, "playlist.m3u")
+                        try {
+                            fetch(prefs.playlistUrl).use { it.readBytes() }.decodeToString().also { cache.writeText(it) }
+                        } catch (e: Exception) {
+                            if (cache.exists()) cache.readText() else throw e
+                        }
+                    }
+                    localFile().exists() -> localFile().readText()
+                    else -> { status.value = ""; channels.value = emptyList(); return@launch }
+                }
+                val list = parseM3u(text)
+                channels.value = list
+                status.value = if (list.isEmpty()) "В плейлисте нет каналов" else ""
+                loadEpg(prefs.epgUrl.ifBlank { tvgUrl }, list, force)
+            } catch (e: Exception) {
+                status.value = "Плейлист не загрузился: ${e.message}"
+            } finally { loading = false }
+        }
+    }
+
+    private fun fetch(url: String): InputStream {
+        val r = http.newCall(Request.Builder().url(url).header("User-Agent", "AidTV").build()).execute()
+        if (!r.isSuccessful) { r.close(); throw IllegalStateException("HTTP ${r.code}") }
+        return r.body!!.byteStream()
+    }
+
+    // ---------- M3U ----------
+
+    private val attr = Regex("""([\w-]+)="([^"]*)"""")
+
+    private fun parseM3u(text: String): List<TvChannel> {
+        val out = ArrayList<TvChannel>()
+        var info: String? = null
+        var grp = ""
+        tvgUrl = ""
+        for (raw in text.lineSequence()) {
+            val line = raw.trim()
+            when {
+                line.isEmpty() -> {}
+                line.startsWith("#EXTM3U") -> tvgUrl = attr.findAll(line)
+                    .firstOrNull { it.groupValues[1] == "url-tvg" || it.groupValues[1] == "x-tvg-url" }
+                    ?.groupValues?.get(2)?.split(',')?.firstOrNull()?.trim().orEmpty()
+                line.startsWith("#EXTINF") -> { info = line; grp = "" }
+                line.startsWith("#EXTGRP:") -> grp = line.removePrefix("#EXTGRP:").trim()
+                line.startsWith("#") -> {}
+                info != null -> {
+                    val a = attr.findAll(info!!).associate { it.groupValues[1] to it.groupValues[2] }
+                    val i = info!!
+                    val name = (if ("\"," in i) i.substringAfterLast("\",") else i.substringAfter(",")).trim()
+                        .ifBlank { a["tvg-name"].orEmpty() }
+                    val group = a["group-title"]?.takeIf { it.isNotBlank() } ?: grp.ifBlank { "Без группы" }
+                    val days = (a["tvg-rec"] ?: a["catchup-days"] ?: a["timeshift"])?.toIntOrNull() ?: 0
+                    out += TvChannel("$group|$name", name, a["tvg-id"].orEmpty(), a["tvg-logo"].orEmpty(), group, line, days)
+                    info = null
+                }
+            }
+        }
+        return out.distinctBy { it.key }
+    }
+
+    // ---------- XMLTV ----------
+
+    private fun loadEpg(url: String, list: List<TvChannel>, force: Boolean) {
+        if (url.isBlank()) { epgStatus.value = "Программы передач нет"; return }
+        val ids = list.map { it.tvgId }.filter { it.isNotBlank() }.toSet()
+        val cache = File(ctx.filesDir, "epg.tsv")
+        if (cache.exists()) {
+            runCatching { epg.value = readCache(cache, ids) }
+            if (!force && System.currentTimeMillis() - cache.lastModified() < EPG_TTL && epg.value.isNotEmpty()) return
+        }
+        epgStatus.value = "Обновляю программу передач…"
+        try {
+            val map = fetch(url).use { parseXmltv(it, ids) }
+            if (map.isNotEmpty()) {
+                epg.value = map
+                writeCache(cache, map)
+            }
+            epgStatus.value = ""
+        } catch (e: Exception) {
+            epgStatus.value = "Программа передач не загрузилась: ${e.message}"
+        }
+    }
+
+    private val xmlTime = SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US)
+
+    private fun time(s: String?): Long {
+        if (s.isNullOrBlank()) return 0
+        return runCatching {
+            val t = s.trim()
+            (if (t.length > 14) xmlTime.parse(t) else SimpleDateFormat("yyyyMMddHHmmss", Locale.US).parse(t.take(14)))!!.time
+        }.getOrDefault(0)
+    }
+
+    private fun parseXmltv(input: InputStream, ids: Set<String>): Map<String, List<Prog>> {
+        val buf = BufferedInputStream(input, 1 shl 16)
+        buf.mark(2)
+        val gz = buf.read() == 0x1f && buf.read() == 0x8b
+        buf.reset()
+        val stream = if (gz) GZIPInputStream(buf, 1 shl 16) else buf
+        val now = System.currentTimeMillis()
+        val from = now - 6 * 3600_000L
+        val to = now + 36 * 3600_000L
+        val out = HashMap<String, ArrayList<Prog>>()
+        val p = Xml.newPullParser()
+        p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
+        p.setInput(stream, null)
+        var ch: String? = null
+        var start = 0L
+        var stop = 0L
+        var title = ""
+        var desc = ""
+        var ev = p.eventType
+        while (ev != XmlPullParser.END_DOCUMENT) {
+            if (ev == XmlPullParser.START_TAG) when (p.name) {
+                "programme" -> {
+                    val id = p.getAttributeValue(null, "channel")
+                    ch = null
+                    if (id != null && id in ids) {
+                        start = time(p.getAttributeValue(null, "start"))
+                        stop = time(p.getAttributeValue(null, "stop"))
+                        if (stop > from && start < to) { ch = id; title = ""; desc = "" }
+                    }
+                }
+                "title" -> if (ch != null && title.isEmpty()) title = p.nextText().trim()
+                "desc" -> if (ch != null && desc.isEmpty()) desc = p.nextText().trim().take(400)
+            } else if (ev == XmlPullParser.END_TAG && p.name == "programme") {
+                ch?.let { out.getOrPut(it) { ArrayList() } += Prog(start, stop, title, desc) }
+                ch = null
+            }
+            ev = p.next()
+        }
+        return out.mapValues { (_, v) -> v.sortedBy { it.start } }
+    }
+
+    private fun writeCache(f: File, map: Map<String, List<Prog>>) = runCatching {
+        f.bufferedWriter().use { w ->
+            for ((id, list) in map) for (g in list) {
+                w.write(id); w.write("\t"); w.write(g.start.toString()); w.write("\t"); w.write(g.stop.toString()); w.write("\t")
+                w.write(g.title.replace('\t', ' ').replace('\n', ' ')); w.write("\t")
+                w.write(g.desc.replace('\t', ' ').replace('\n', ' ')); w.write("\n")
+            }
+        }
+    }
+
+    private fun readCache(f: File, ids: Set<String>): Map<String, List<Prog>> {
+        val out = HashMap<String, ArrayList<Prog>>()
+        f.forEachLine { line ->
+            val c = line.split('\t')
+            if (c.size >= 5 && c[0] in ids) out.getOrPut(c[0]) { ArrayList() } += Prog(c[1].toLong(), c[2].toLong(), c[3], c[4])
+        }
+        return out
+    }
+
+    // ---------- что сейчас ----------
+
+    fun now(ch: TvChannel, t: Long = System.currentTimeMillis()): Prog? =
+        epg.value[ch.tvgId]?.firstOrNull { it.start <= t && t < it.stop }
+
+    fun next(ch: TvChannel, t: Long = System.currentTimeMillis()): Prog? =
+        epg.value[ch.tvgId]?.firstOrNull { it.start >= t }
+
+    /** Недавние каналы — сначала, потом по порядку плейлиста (без «для взрослых»). */
+    fun homeRow(limit: Int = 14): List<TvChannel> {
+        val all = channels.value
+        val recent = Prefs(ctx).recentChannels.mapNotNull { k -> all.firstOrNull { it.key == k } }
+        return (recent + all.filter { it.group != ADULT }).distinctBy { it.key }.take(limit)
+    }
+
+    fun remember(ch: TvChannel) {
+        val p = Prefs(ctx)
+        p.recentChannels = (listOf(ch.key) + p.recentChannels.filter { it != ch.key }).take(20)
+    }
+}
+
+private val hm = SimpleDateFormat("HH:mm", Locale("ru"))
+fun hhmm(t: Long): String = hm.format(java.util.Date(t))

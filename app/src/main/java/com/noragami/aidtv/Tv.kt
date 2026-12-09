@@ -1,0 +1,130 @@
+package com.noragami.aidtv
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.Text
+import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
+import androidx.compose.foundation.lazy.grid.items as gridItems
+
+/** Текущее время, обновляется раз в 30 с — для «что сейчас в эфире». */
+@Composable
+fun rememberClock(): State<Long> = produceState(System.currentTimeMillis()) {
+    while (true) { delay(30_000); value = System.currentTimeMillis() }
+}
+
+@Composable
+fun TvLogo(ch: TvChannel, size: Int = 32) {
+    Box(Modifier.size(size.dp).clip(RoundedCornerShape(7.dp)).background(Surf2), contentAlignment = Alignment.Center) {
+        if (ch.logo.isNotBlank()) AsyncImage(ch.logo, ch.name, Modifier.fillMaxSize().padding(3.dp), contentScale = ContentScale.Fit)
+        else Text(ch.name.take(3), color = Mute, fontSize = (size / 3.2).sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+fun TvChannelCard(ch: TvChannel, now: Long, onClick: () -> Unit) {
+    val epg by Iptv.epg.collectAsState()
+    val prog = remember(epg, now, ch.key) { Iptv.now(ch, now) }
+    Tile(onClick, Modifier.width(200.dp).height(112.dp), radius = 8) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 11.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TvLogo(ch)
+                Spacer(Modifier.width(9.dp))
+                Text(ch.name, color = Mute, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.weight(1f))
+            Text(prog?.title ?: ch.name, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (prog != null) {
+                Text("${hhmm(prog.start)} – ${hhmm(prog.stop)}", color = Mute, fontSize = 9.sp)
+                Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(2.5.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = .25f))) {
+                    Box(Modifier.fillMaxWidth(prog.progress(now)).height(2.5.dp).background(Accent))
+                }
+            } else Text(ch.group, color = Dim, fontSize = 9.sp)
+        }
+    }
+}
+
+@Composable
+fun ChannelsScreen() {
+    val ctx = LocalContext.current
+    val all by Iptv.channels.collectAsState()
+    val status by Iptv.status.collectAsState()
+    val epgStatus by Iptv.epgStatus.collectAsState()
+    val now by rememberClock()
+    LaunchedEffect(Unit) { Iptv.load() }
+    val groups = remember(all) { listOf("Недавние", "Все") + all.map { it.group }.distinct() }
+    var group by rememberSaveable { mutableStateOf("Все") }
+    val shown = remember(all, group) {
+        when (group) {
+            "Все" -> all.filter { it.group != Iptv.ADULT }
+            "Недавние" -> Iptv.homeRow(40).filter { it.key in Prefs(ctx).recentChannels }
+            else -> all.filter { it.group == group }
+        }
+    }
+    if (!Iptv.configured) {
+        Box(Modifier.fillMaxSize().padding(top = 60.dp, start = 48.dp, end = 48.dp), contentAlignment = Alignment.Center) {
+            Text("Плейлист не задан. Вставьте ссылку на плейлист M3U в Настройках → IPTV.", color = Mute, fontSize = 15.sp)
+        }
+        return
+    }
+    Column(Modifier.fillMaxSize().padding(top = 60.dp)) {
+        LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            items(groups) { g -> Pill(g, g == group) { group = g } }
+        }
+        val note = status.ifBlank { epgStatus }
+        when {
+            note.isNotBlank() -> Text(note, color = Mute, fontSize = 12.sp, modifier = Modifier.padding(start = 48.dp, top = 8.dp))
+            shown.isEmpty() && group == "Недавние" -> Text("Здесь появятся каналы, которые вы включали", color = Mute, fontSize = 13.sp, modifier = Modifier.padding(48.dp))
+        }
+        val grid = rememberLazyGridState()
+        LaunchedEffect(group) { grid.scrollToItem(0) }
+        LazyVerticalGrid(
+            state = grid,
+            columns = GridCells.Adaptive(200.dp),
+            contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 12.dp, bottom = 40.dp),
+            horizontalArrangement = Arrangement.spacedBy(13.dp),
+            verticalArrangement = Arrangement.spacedBy(13.dp),
+        ) {
+            gridItems(shown, key = { it.key }) { ch ->
+                TvChannelCard(ch, now) { TvActivity.play(ctx, shown, shown.indexOf(ch)) }
+            }
+        }
+    }
+}

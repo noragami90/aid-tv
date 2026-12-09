@@ -94,6 +94,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         AidOverlayService.start(this)
         KinoPub.init(this)
+        Iptv.init(this)
         // во весь экран: на ТВ строки состояния нет, на планшете прячем её
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
@@ -222,6 +223,36 @@ fun SettingsScreen(onBack: () -> Unit, onLogin: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             if (inKp) TextTile("Выйти") { KinoPub.logout(); KinoStore.rows.value = null; inKp = false }
             else TextTile("Войти", onLogin)
+        }
+        Panel(Modifier.fillMaxWidth()) {
+            Label("IPTV")
+            var pl by remember { mutableStateOf(prefs.playlistUrl) }
+            var ep by remember { mutableStateOf(prefs.epgUrl) }
+            val chs by Iptv.channels.collectAsState()
+            val st by Iptv.status.collectAsState()
+            val est by Iptv.epgStatus.collectAsState()
+            val epg by Iptv.epg.collectAsState()
+            Text("Ссылка на плейлист M3U", color = Mute, fontSize = 14.sp)
+            BasicTextField(
+                value = pl, onValueChange = { pl = it }, singleLine = true,
+                textStyle = TextStyle(color = Ink, fontSize = 16.sp), cursorBrush = SolidColor(Accent),
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Surf2).padding(12.dp),
+            )
+            Spacer(Modifier.height(8.dp))
+            Text("Программа передач XMLTV (пусто — из плейлиста)", color = Mute, fontSize = 14.sp)
+            BasicTextField(
+                value = ep, onValueChange = { ep = it }, singleLine = true,
+                textStyle = TextStyle(color = Ink, fontSize = 16.sp), cursorBrush = SolidColor(Accent),
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Surf2).padding(12.dp),
+            )
+            Spacer(Modifier.height(12.dp))
+            TextTile("Сохранить и обновить") { prefs.playlistUrl = pl; prefs.epgUrl = ep; Iptv.load(force = true) }
+            Spacer(Modifier.height(8.dp))
+            Text(listOf(
+                st.ifBlank { if (chs.isEmpty()) "Каналов нет" else "Каналов: ${chs.size}" },
+                est.ifBlank { if (epg.isEmpty()) "" else "программа передач: ${epg.size} каналов" },
+            ).filter { it.isNotBlank() }.joinToString(" · "), color = Ink, fontSize = 15.sp)
+            if (pl.isBlank()) Text("Без ссылки берётся файл: ${Iptv.localFile().path}", color = Dim, fontSize = 12.sp)
         }
         Panel(Modifier.fillMaxWidth()) {
             Label("Главный экран")

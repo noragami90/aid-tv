@@ -108,6 +108,9 @@ data class HeroView(
 @Composable
 fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, onOpen: (KpItem) -> Unit) {
     val ctx = LocalContext.current
+    val tvList by Iptv.channels.collectAsState()
+    val clock by rememberClock()
+    LaunchedEffect(Unit) { Iptv.load() }
     val scope = rememberCoroutineScope()
     var apps by remember { mutableStateOf(emptyList<TvApp>()) }
     LaunchedEffect(Unit) { apps = Apps.list(ctx) }
@@ -144,19 +147,22 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
             0 -> SearchScreen(onOpen)
             1 -> {
                 Backdrop(heroes[hi].tint, heroes[hi].image, Modifier.fillMaxWidth().height(380.dp).graphicsLayer { alpha = fade })
+                val live = remember(tvList) { Iptv.homeRow() }
                 LazyColumn(state = list, contentPadding = PaddingValues(top = 60.dp, bottom = 48.dp)) {
                     item { HeroBlock(heroes[hi], hi, heroes.size) { state.hero = it } }
                     if (r != null) {
                         if (r.watching.isNotEmpty()) item { Shelf("Продолжить просмотр") { items(r.watching, key = { it.id }) { KpWideCard(it) { onOpen(it) } } } }
                         item { Shelf("Приложения") { items(apps, key = { it.pkg }) { AppCard(it) { launch(it) } } } }
-                        item { Shelf("Сейчас в эфире · пример") { items(Demo.channels) { ChannelCard(it) } } }
+                        if (live.isNotEmpty()) item { Shelf("Сейчас в эфире") { items(live, key = { it.key }) { ch -> TvChannelCard(ch, clock) { TvActivity.play(ctx, live, live.indexOf(ch)) } } } }
+                        else item { Shelf("Сейчас в эфире · пример") { items(Demo.channels) { ChannelCard(it) } } }
                         if (r.movies.isNotEmpty()) item { Shelf("Новые фильмы") { items(r.movies, key = { it.id }) { KpPosterCard(it) { onOpen(it) } } } }
                         if (r.serials.isNotEmpty()) item { Shelf("Новые сериалы") { items(r.serials, key = { it.id }) { KpPosterCard(it) { onOpen(it) } } } }
                         if (r.popular.isNotEmpty()) item { Shelf("Популярные сериалы") { items(r.popular, key = { it.id }) { KpPosterCard(it) { onOpen(it) } } } }
                     } else {
                         item { Shelf("Приложения") { items(apps, key = { it.pkg }) { AppCard(it) { launch(it) } } } }
                         item { Shelf("Продолжить просмотр · пример") { items(Demo.resume) { WideCard(it) } } }
-                        item { Shelf("Сейчас в эфире · пример") { items(Demo.channels) { ChannelCard(it) } } }
+                        if (live.isNotEmpty()) item { Shelf("Сейчас в эфире") { items(live, key = { it.key }) { ch -> TvChannelCard(ch, clock) { TvActivity.play(ctx, live, live.indexOf(ch)) } } } }
+                        else item { Shelf("Сейчас в эфире · пример") { items(Demo.channels) { ChannelCard(it) } } }
                         item { Shelf("Новинки kino.pub · пример") { items(Demo.fresh) { PosterCard(it) } } }
                     }
                 }
@@ -170,9 +176,7 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
                 horizontalArrangement = Arrangement.spacedBy(GAP),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) { gridItems(apps, key = { it.pkg }) { AppCard(it) { launch(it) } } }
-            else -> Box(Modifier.fillMaxSize().padding(top = 60.dp), contentAlignment = Alignment.Center) {
-                Text("Каналы появятся, когда подключим IPTV-плейлист", color = Mute, fontSize = 15.sp)
-            }
+            else -> ChannelsScreen()
         }
         TopBar(state.tab, onTab = { state.tab = it }, onSettings = onSettings, solid = state.tab != 1 || fade < .98f)
         AidCard(Modifier.align(Alignment.BottomCenter))
