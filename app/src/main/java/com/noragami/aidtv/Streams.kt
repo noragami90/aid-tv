@@ -133,7 +133,7 @@ object Netflix {
                               }
                               function go() {
                                 var rows = Array.prototype.slice.call(document.querySelectorAll('.lolomoRow, [data-list-context]'));
-                                if (!rows.length) { if (++n < 40) { setTimeout(go, 500); return; } Aid.result('ERR нет рядов на ' + location.pathname); return; }
+                                if (!rows.length) { if (++n < 40) { setTimeout(go, 500); return; } var cls = {}; Array.prototype.slice.call(document.querySelectorAll('[class]')).forEach(function(e){ String(e.className).split(/\s+/).forEach(function(c){ if (/row|lolomo|profile|slider|title|gate|billboard/i.test(c)) cls[c] = 1; }); }); Aid.result('ERR нет рядов: ' + location.pathname + ' | ' + document.title + ' | links=' + document.querySelectorAll('a[href*="/watch/"], a[href*="/title/"]').length + ' | ' + Object.keys(cls).slice(0, 60).join(' ')); return; }
                                 var named = rows.map(function(r){
                                   var h = r.querySelector('.row-header-title, h2, [class*="rowHeader"]');
                                   return { title: h ? h.innerText.trim() : '', el: r };
@@ -156,7 +156,7 @@ object Netflix {
     suspend fun recent(ctx: Context): List<NfRecent> {
         cache?.let { (t, list) -> if (System.currentTimeMillis() - t < 20 * 60_000L && list.isNotEmpty()) return list }
         val raw = rawActivity(ctx)
-        android.util.Log.i("AidNetflix", "raw ${raw.length}: ${raw.take(300)}")
+        android.util.Log.i("AidNetflix", "raw ${raw.length}: ${raw.take(1500)}")
         if (raw == "LOGIN") { logout(); throw RuntimeException("Вход в Netflix устарел — войдите снова") }
         if (raw.startsWith("ERR")) throw RuntimeException(raw.removePrefix("ERR "))
         val j = JSONObject(raw)
