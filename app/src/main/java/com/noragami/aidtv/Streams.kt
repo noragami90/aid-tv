@@ -109,14 +109,22 @@ object Netflix {
             kotlinx.coroutines.suspendCancellableCoroutine { cont ->
                 val web = android.webkit.WebView(ctx)
                 var done = false
-                fun finish(s: String) { if (!done) { done = true; web.post { web.destroy() }; cont.resumeWith(Result.success(s)) } }
+                fun finish(s: String) { if (!done) { done = true; web.post { (web.parent as? android.view.ViewGroup)?.removeView(web); web.destroy() }; cont.resumeWith(Result.success(s)) } }
                 web.settings.javaScriptEnabled = true
                 web.settings.domStorageEnabled = true
                 web.settings.userAgentString = UA
                 // невидимому окну нужен размер, иначе Netflix не рисует ряды
-                web.measure(android.view.View.MeasureSpec.makeMeasureSpec(1600, android.view.View.MeasureSpec.EXACTLY),
-                    android.view.View.MeasureSpec.makeMeasureSpec(2400, android.view.View.MeasureSpec.EXACTLY))
-                web.layout(0, 0, 1600, 2400)
+                // Netflix рисует ряды, только когда страница на экране: прикрепляем окно к экрану Аид ТВ, невидимым и за краем
+                val host = (ctx as? android.app.Activity)?.window?.decorView as? android.view.ViewGroup
+                if (host != null) {
+                    web.alpha = 0f
+                    web.translationX = -5000f
+                    host.addView(web, android.view.ViewGroup.LayoutParams(1600, 2400))
+                } else {
+                    web.measure(android.view.View.MeasureSpec.makeMeasureSpec(1600, android.view.View.MeasureSpec.EXACTLY),
+                        android.view.View.MeasureSpec.makeMeasureSpec(2400, android.view.View.MeasureSpec.EXACTLY))
+                    web.layout(0, 0, 1600, 2400)
+                }
                 web.addJavascriptInterface(object {
                     @android.webkit.JavascriptInterface fun result(s: String) = finish(s)
                 }, "Aid")
@@ -139,7 +147,7 @@ object Netflix {
                                 var rej = document.querySelector('#onetrust-reject-all-handler'); if (rej && n === 0) rej.click();
                                 if (n % 4 === 0) window.scrollBy(0, 400);
                                 var rows = Array.prototype.slice.call(document.querySelectorAll('.lolomoRow, [data-list-context]'));
-                                if (!rows.length) { if (++n < 40) { setTimeout(go, 500); return; } var cls = {}; Array.prototype.slice.call(document.querySelectorAll('[class]')).forEach(function(e){ String(e.className).split(/\s+/).forEach(function(c){ if (/row|lolomo|profile|slider|title|gate|billboard/i.test(c)) cls[c] = 1; }); }); Aid.result('ERR нет рядов: ' + location.pathname + ' | ' + document.title + ' | links=' + document.querySelectorAll('a[href*="/watch/"], a[href*="/title/"]').length + ' | ' + Object.keys(cls).slice(0, 60).join(' ')); return; }
+                                if (!rows.length) { if (++n < 40) { setTimeout(go, 500); return; } var cls = {}; Array.prototype.slice.call(document.querySelectorAll('[class]')).forEach(function(e){ String(e.className).split(/\s+/).forEach(function(c){ if (/row|lolomo|profile|slider|title|gate|billboard/i.test(c)) cls[c] = 1; }); }); var fc = (window.netflix && netflix.falcorCache) ? Object.keys(netflix.falcorCache).join(',') : 'none'; Aid.result('ERR нет рядов: ' + location.pathname + ' | falcor=' + fc + ' | text=' + (document.body ? document.body.innerText.length : -1) + ' | ' + document.title + ' | links=' + document.querySelectorAll('a[href*="/watch/"], a[href*="/title/"]').length + ' | ' + Object.keys(cls).slice(0, 60).join(' ')); return; }
                                 var named = rows.map(function(r){
                                   var h = r.querySelector('.row-header-title, h2, [class*="rowHeader"]');
                                   return { title: h ? h.innerText.trim() : '', el: r };
@@ -153,7 +161,7 @@ object Netflix {
                             })();""".trimIndent(), null)
                     }
                 }
-                cont.invokeOnCancellation { web.post { web.destroy() } }
+                cont.invokeOnCancellation { web.post { (web.parent as? android.view.ViewGroup)?.removeView(web); web.destroy() } }
                 web.loadUrl("$HOME/browse")
             }
         }
