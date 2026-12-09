@@ -178,7 +178,7 @@ object KinoPub {
             val m = h.optJSONObject("media") ?: JSONObject()
             val v = video(m, m.optInt("snumber", 0)).copy(time = h.optInt("time", 0))
             KpHistory(item(it), v, h.optLong("last_seen", 0))
-        }
+        }.sortedByDescending { it.lastSeen }.distinctBy { it.item.id }
         val pg = j.optJSONObject("pagination")
         list to (pg != null && pg.optInt("current", page) < pg.optInt("total", 0))
     }
