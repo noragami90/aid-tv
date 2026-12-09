@@ -90,7 +90,7 @@ fun ChannelsScreen() {
     val now by rememberClock()
     LaunchedEffect(Unit) { Iptv.load() }
     val groups = remember(all) { listOf("Недавние", "Все") + all.map { it.group }.distinct() }
-    var group by rememberSaveable { mutableStateOf("Все") }
+    var group by rememberSaveable { mutableStateOf(if (Prefs(ctx).recentChannels.isNotEmpty()) "Недавние" else "Все") }
     val shown = remember(all, group) {
         when (group) {
             "Все" -> all.filter { it.group != Iptv.ADULT }
