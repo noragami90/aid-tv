@@ -260,6 +260,32 @@ fun ConnectCard(title: String, hint: String, onClick: () -> Unit) {
 
 /** Вход на netflix.com: обычная страница Netflix во весь экран; как только вошли — назад. */
 /** Пульт на сайте: подсвечиваем поля, кнопки и ссылки по очереди, OK — нажать (на поле — открыть клавиатуру). */
+/** Пульт на странице входа: экран Аид ТВ перехватывает стрелки и OK и передаёт их странице. */
+object WebRemote {
+    var web: android.webkit.WebView? = null
+    private val KEYS = setOf(android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN,
+        android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
+        android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER)
+
+    fun handle(e: android.view.KeyEvent): Boolean {
+        val w = web ?: return false
+        if (e.keyCode !in KEYS) return false
+        if (e.action != android.view.KeyEvent.ACTION_DOWN) return true
+        when (e.keyCode) {
+            android.view.KeyEvent.KEYCODE_DPAD_DOWN, android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> w.evaluateJavascript("window.aidMove && aidMove(1)", null)
+            android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_LEFT -> w.evaluateJavascript("window.aidMove && aidMove(-1)", null)
+            else -> w.evaluateJavascript("window.aidPress && aidPress()") { r ->
+                if (r?.contains("input") == true) {
+                    w.requestFocus()
+                    val imm = w.context.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+                    imm.showSoftInput(w, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                }
+            }
+        }
+        return true
+    }
+}
+
 private const val REMOTE_JS = """
 (function(){
   if (window.aidMove) return;
@@ -289,6 +315,7 @@ private const val REMOTE_JS = """
 @android.annotation.SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun NetflixLoginScreen(onDone: () -> Unit) {
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { WebRemote.web = null } }
     var inside by remember { mutableStateOf(false) }   // дошли до /browse — вход выполнен
     Column(Modifier.fillMaxSize().background(Bg)) {
         androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
@@ -312,22 +339,7 @@ fun NetflixLoginScreen(onDone: () -> Unit) {
                         view.evaluateJavascript(REMOTE_JS, null)
                     }
                 }
-                val imm = c.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
-                setOnKeyListener { v, code, e ->
-                    if (e.action != android.view.KeyEvent.ACTION_DOWN) return@setOnKeyListener false
-                    val web = v as android.webkit.WebView
-                    when (code) {
-                        android.view.KeyEvent.KEYCODE_DPAD_DOWN, android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> { web.evaluateJavascript("window.aidMove && aidMove(1)", null); true }
-                        android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_LEFT -> { web.evaluateJavascript("window.aidMove && aidMove(-1)", null); true }
-                        android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER -> {
-                            web.evaluateJavascript("window.aidPress && aidPress()") { r ->
-                                if (r?.contains("input") == true) { web.requestFocus(); imm.showSoftInput(web, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT) }
-                            }
-                            true
-                        }
-                        else -> false
-                    }
-                }
+                WebRemote.web = this
                 loadUrl("https://www.netflix.com/login")
                 requestFocus()
             }
