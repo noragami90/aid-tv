@@ -136,7 +136,14 @@ object Netflix {
                             (function(){
                               var n = 0;
                               function items(row) {
-                                return Array.prototype.slice.call(row.querySelectorAll('a[href*="/watch/"], a[href*="/title/"]')).map(function(a){
+                                var as = Array.prototype.slice.call(row.querySelectorAll('a[href*="/watch/"], a[href*="/title/"]'));
+                                if (!as.length) return Array.prototype.slice.call(row.querySelectorAll('img')).map(function(img){
+                                  var box = img.closest('[data-id], [data-video-id], [data-title-id], [id]') || img;
+                                  var raw = box.getAttribute('data-id') || box.getAttribute('data-video-id') || box.getAttribute('data-title-id') || box.id || '';
+                                  var m = raw.match(/(\d{5,})/);
+                                  return { id: m ? m[1] : '', title: img.getAttribute('alt') || '', image: img.currentSrc || img.src || '' };
+                                }).filter(function(x){ return x.title; });
+                                return as.map(function(a){
                                   var m = (a.getAttribute('href') || '').match(/(?:watch|title)\/(\d+)/);
                                   var img = a.querySelector('img') || (a.closest('.slider-item') || a).querySelector('img');
                                   var t = a.getAttribute('aria-label') || (img && img.getAttribute('alt')) || (a.innerText || '').trim();
@@ -146,7 +153,7 @@ object Netflix {
                               function go() {
                                 var rej = document.querySelector('#onetrust-reject-all-handler'); if (rej && n === 0) rej.click();
                                 if (n % 4 === 0) window.scrollBy(0, 400);
-                                var rows = Array.prototype.slice.call(document.querySelectorAll('.lolomoRow, [data-list-context]'));
+                                var rows = Array.prototype.slice.call(document.querySelectorAll('.lolomoRow, [data-list-context], [class*="carousel-row"]'));
                                 if (!rows.length && n === 6 && window.netflix && netflix.falcorCache && netflix.falcorCache.profilesList ) {
                                   // «Кто смотрит?»: заходим в первый взрослый профиль (обычно хозяина аккаунта)
                                   var fc = netflix.falcorCache, ids = [];
@@ -172,7 +179,7 @@ object Netflix {
                                 var pick = named.filter(function(r){ return /для вас|for you|подборк/i.test(r.title); })[0]
                                         || named.filter(function(r){ return r.title && !/продолж|continue|мой список|my list/i.test(r.title); })[0]
                                         || named[0];
-                                Aid.result(JSON.stringify({ row: pick.title, items: items(pick.el) }));
+                                Aid.result(JSON.stringify({ row: pick.title, items: items(pick.el), html: pick.el.outerHTML.slice(0, 1500) }));
                               }
                               go();
                             })();""".trimIndent(), null)
@@ -187,7 +194,7 @@ object Netflix {
     suspend fun recent(ctx: Context): List<NfRecent> {
         cache?.let { (t, list) -> if (System.currentTimeMillis() - t < 20 * 60_000L && list.isNotEmpty()) return list }
         val raw = rawActivity(ctx)
-        android.util.Log.i("AidNetflix", "raw ${raw.length}: ${raw.take(1500)}")
+        android.util.Log.i("AidNetflix", "raw ${raw.length}: ${raw.take(3000)}")
         if (raw == "LOGIN") { logout(); throw RuntimeException("Вход в Netflix устарел — войдите снова") }
         if (raw.startsWith("ERR")) throw RuntimeException(raw.removePrefix("ERR "))
         val j = JSONObject(raw)
@@ -195,7 +202,7 @@ object Netflix {
         val arr = j.optJSONArray("items") ?: JSONArray()
         val list = (0 until arr.length()).map { arr.getJSONObject(it) }.map { v ->
             NfRecent(id = v.optString("id"), title = v.optString("title"), sub = "", date = 0L, progress = 0f, image = v.optString("image"))
-        }.distinctBy { it.id }.take(20)
+        }.distinctBy { it.id.ifBlank { it.title } }.take(20)
         // если Netflix не отдал обложку — ищем кадр в каталоге JustWatch по названию
         val gate = Semaphore(4)
         val withArt = coroutineScope {
@@ -209,7 +216,10 @@ object Netflix {
         return withArt
     }
 
-    fun open(ctx: Context, r: NfRecent) = openIn(ctx, listOf(
+    fun open(ctx: Context, r: NfRecent) = if (r.id.isBlank()) openIn(ctx, listOf(
+        "com.netflix.ninja" to "https://www.netflix.com/search?q=${Uri.encode(r.title)}",
+        "com.netflix.mediaclient" to "https://www.netflix.com/search?q=${Uri.encode(r.title)}",
+    ), "https://www.netflix.com/search?q=${Uri.encode(r.title)}") else openIn(ctx, listOf(
         "com.netflix.ninja" to "netflix://title/${r.id}",                       // Netflix для Android TV
         "com.netflix.mediaclient" to "https://www.netflix.com/title/${r.id}",   // телефоны и планшеты
     ), "https://www.netflix.com/title/${r.id}")
