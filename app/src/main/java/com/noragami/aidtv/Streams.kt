@@ -51,6 +51,11 @@ import java.util.concurrent.TimeUnit
 
 private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
 
+private fun Request.Builder.text(): String = http.newCall(build()).execute().use { r ->
+    if (!r.isSuccessful) throw RuntimeException("HTTP ${r.code}")
+    r.body?.string().orEmpty()
+}
+
 private fun Request.Builder.json(): JSONObject = http.newCall(build()).execute().use { r ->
     val body = r.body?.string().orEmpty()
     val j = runCatching { JSONObject(body) }.getOrElse { JSONObject() }
@@ -203,6 +208,15 @@ object Netflix {
         }
     }
 
+    /** Открытая страница фильма на netflix.com: большой кадр 1280×720 и описание. */
+    private suspend fun titlePage(id: String): Pair<String, String>? = withContext(Dispatchers.IO) {
+        if (id.isBlank()) return@withContext null
+        val html = Request.Builder().url("$HOME/title/$id").header("User-Agent", UA).text()
+        fun meta(prop: String) = Regex("""<meta[^>]+(?:property|name)="$prop"[^>]+content="([^"]*)"""").find(html)?.groupValues?.get(1)
+            ?.let { android.text.Html.fromHtml(it, android.text.Html.FROM_HTML_MODE_LEGACY).toString() }.orEmpty()
+        meta("og:image") to meta("og:description").ifBlank { meta("description") }
+    }
+
     /** Ряды главной netflix.com: подборка для вас, «Продолжить просмотр», новинки и популярное (для баннера). */
     suspend fun home(ctx: Context): NfHome {
         cache?.let { (t, h) -> if (System.currentTimeMillis() - t < 20 * 60_000L && h.picks.isNotEmpty()) return h }
@@ -236,8 +250,9 @@ object Netflix {
         // для баннера — большой кадр и описание из каталога JustWatch
         val heroes = coroutineScope {
             fresh.map { r -> async { gate.withPermit {
-                val jw = runCatching { JustWatch.info(r.title) }.getOrNull()
-                NfHero(r, jw?.image ?: r.image, jw?.desc.orEmpty(), listOfNotNull(jw?.year?.takeIf { it > 0 }?.toString(), jw?.genres).filter { it.isNotBlank() })
+                val page = runCatching { titlePage(r.id) }.getOrNull()
+                val jw = if (page?.first.isNullOrBlank()) runCatching { JustWatch.info(r.title) }.getOrNull() else null
+                NfHero(r, page?.first?.takeIf { it.isNotBlank() } ?: jw?.image ?: r.image, page?.second?.takeIf { it.isNotBlank() } ?: jw?.desc.orEmpty(), listOfNotNull(jw?.year?.takeIf { it > 0 }?.toString(), jw?.genres).filter { it.isNotBlank() })
             } } }.awaitAll()
         }
         val h = NfHome(
