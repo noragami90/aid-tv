@@ -72,6 +72,8 @@ private fun openIn(ctx: Context, targets: List<Pair<String, String>>, fallback: 
 // ======================= Netflix («Недавно смотрели») =======================
 
 data class NfRecent(val id: String, val title: String, val sub: String, val date: Long, val progress: Float, val image: String)
+data class NfHero(val item: NfRecent, val image: String, val desc: String, val meta: List<String>)
+data class NfHome(val picks: List<NfRecent>, val cont: List<NfRecent>, val heroes: List<NfHero>)
 
 /**
  * У Netflix нет открытого API. Пользователь сам входит на netflix.com внутри Аид ТВ (WebView, пароль мы не видим),
@@ -80,7 +82,7 @@ data class NfRecent(val id: String, val title: String, val sub: String, val date
  */
 object Netflix {
     private const val HOME = "https://www.netflix.com"
-    private var cache: Pair<Long, List<NfRecent>>? = null
+    private var cache: Pair<Long, NfHome>? = null
     /** Название ряда, как его называет Netflix («Подборка для вас»). */
     var rowTitle = "Подборка для вас"
 
@@ -135,6 +137,15 @@ object Netflix {
                         view.evaluateJavascript("""
                             (function(){
                               var n = 0;
+                              function prog(a) {
+                                var box = a.parentElement || a;
+                                var p = box.querySelector('[role="progressbar"], progress, [data-uia*="progress"]');
+                                if (!p) return 0;
+                                var v = p.getAttribute('aria-valuenow'); if (v) return +v / 100;
+                                var f = p.querySelector('[style*="width"]') || p;
+                                var m = (f.getAttribute('style') || '').match(/width:\s*([\d.]+)%/);
+                                return m ? +m[1] / 100 : 0;
+                              }
                               function items(row) {
                                 var as = Array.prototype.slice.call(row.querySelectorAll('a[href*="/watch/"], a[href*="/title/"], a[href*="jbv="]'));
                                 if (!as.length) return Array.prototype.slice.call(row.querySelectorAll('img')).map(function(img){
@@ -147,7 +158,7 @@ object Netflix {
                                   var hm = (a.getAttribute('href') || '').match(/(?:watch|title)\/(\d+)|jbv=(\d+)/); var m = hm ? [hm[0], hm[1] || hm[2]] : null;
                                   var img = a.querySelector('img') || (a.closest('.slider-item') || a).querySelector('img');
                                   var t = a.getAttribute('aria-label') || (img && img.getAttribute('alt')) || (a.innerText || '').trim();
-                                  return { id: m ? m[1] : '', title: t || '', image: img ? (img.currentSrc || img.src || '') : '' };
+                                  return { id: m ? m[1] : '', title: t || '', image: img ? (img.currentSrc || img.src || '') : '', progress: prog(a) };
                                 }).filter(function(x){ return x.id && x.title; });
                               }
                               function go() {
@@ -176,12 +187,11 @@ object Netflix {
                                   var h = r.querySelector('.row-header-title, h2, [class*="rowHeader"]');
                                   return { title: h ? h.innerText.trim() : '', el: r };
                                 });
-                                var pick = named.filter(function(r){ return /для вас|for you|подборк/i.test(r.title); })[0]
-                                        || named.filter(function(r){ return r.title && !/продолж|continue|мой список|my list/i.test(r.title); })[0]
-                                        || named[0];
-                                var its = items(pick.el);
-                                if (!its.length && ++n < 40) { pick.el.scrollIntoView(); setTimeout(go, 500); return; }
-                                Aid.result(JSON.stringify({ row: pick.title, items: its }));
+                                // ждём, пока подгрузятся карточки первых рядов (сайт рисует их по мере прокрутки)
+                                var top = named.slice(0, 14).map(function(r){ return { title: r.title, items: items(r.el) }; });
+                                var empty = top.filter(function(r){ return !r.items.length; });
+                                if (empty.length && ++n < 40) { named[top.indexOf(empty[0])].el.scrollIntoView(); setTimeout(go, 500); return; }
+                                Aid.result(JSON.stringify({ rows: top.filter(function(r){ return r.items.length; }) }));
                               }
                               go();
                             })();""".trimIndent(), null)
@@ -193,29 +203,49 @@ object Netflix {
         }
     }
 
-    suspend fun recent(ctx: Context): List<NfRecent> {
-        cache?.let { (t, list) -> if (System.currentTimeMillis() - t < 20 * 60_000L && list.isNotEmpty()) return list }
+    /** Ряды главной netflix.com: подборка для вас, «Продолжить просмотр», новинки и популярное (для баннера). */
+    suspend fun home(ctx: Context): NfHome {
+        cache?.let { (t, h) -> if (System.currentTimeMillis() - t < 20 * 60_000L && h.picks.isNotEmpty()) return h }
         val raw = rawActivity(ctx)
-        android.util.Log.i("AidNetflix", "raw ${raw.length}: ${raw.take(3000)}")
+        android.util.Log.i("AidNetflix", "raw ${raw.length}: ${raw.take(600)}")
         if (raw == "LOGIN") { logout(); throw RuntimeException("Вход в Netflix устарел — войдите снова") }
         if (raw.startsWith("ERR")) throw RuntimeException(raw.removePrefix("ERR "))
-        val j = JSONObject(raw)
-        j.optString("row").takeIf { it.isNotBlank() }?.let { rowTitle = it }
-        val arr = j.optJSONArray("items") ?: JSONArray()
-        val list = (0 until arr.length()).map { arr.getJSONObject(it) }.map { v ->
-            NfRecent(id = v.optString("id"), title = v.optString("title"), sub = "", date = 0L, progress = 0f, image = v.optString("image"))
-        }.distinctBy { it.id.ifBlank { it.title } }.take(20)
-        // если Netflix не отдал обложку — ищем кадр в каталоге JustWatch по названию
+        val rows = JSONObject(raw).optJSONArray("rows") ?: JSONArray()
+        val all = (0 until rows.length()).map { rows.getJSONObject(it) }.map { r ->
+            val arr = r.optJSONArray("items") ?: JSONArray()
+            r.optString("title").trim() to (0 until arr.length()).map { arr.getJSONObject(it) }.map { v ->
+                NfRecent(id = v.optString("id"), title = v.optString("title"), sub = "", date = 0L,
+                    progress = v.optDouble("progress", 0.0).toFloat().coerceIn(0f, 1f), image = v.optString("image"))
+            }.distinctBy { it.id.ifBlank { it.title } }
+        }
+        val cont = all.firstOrNull { Regex("продолж|continue", RegexOption.IGNORE_CASE).containsMatchIn(it.first) }
+        val picks = all.firstOrNull { Regex("для вас|for you|подборк", RegexOption.IGNORE_CASE).containsMatchIn(it.first) }
+            ?: all.firstOrNull { it !== cont && !Regex("мой список|my list", RegexOption.IGNORE_CASE).containsMatchIn(it.first) }
+        val freshRows = all.filter { Regex("новинк|новое|new|популярн|в тренде|trending|топ|top", RegexOption.IGNORE_CASE).containsMatchIn(it.first) }
+        val fresh = (freshRows.ifEmpty { listOfNotNull(picks) }).flatMap { it.second }.distinctBy { it.title }.take(3)
+        picks?.first?.takeIf { it.isNotBlank() }?.let { rowTitle = it }
+
         val gate = Semaphore(4)
-        val withArt = coroutineScope {
+        suspend fun art(list: List<NfRecent>) = coroutineScope {
             list.map { r -> async { gate.withPermit {
                 if (r.image.isNotBlank()) return@withPermit r
-                val n = r.title.lowercase().replace('ё', 'е').replace(Regex("""[^\p{L}\p{N}]"""), "")
-                r.copy(image = runCatching { JustWatch.image(r.title) { it.lowercase().replace('ё', 'е').replace(Regex("""[^\p{L}\p{N}]"""), "") == n } }.getOrNull().orEmpty())
+                r.copy(image = runCatching { JustWatch.info(r.title)?.image }.getOrNull().orEmpty())
             } } }.awaitAll()
         }
-        cache = System.currentTimeMillis() to withArt
-        return withArt
+        // для баннера — большой кадр и описание из каталога JustWatch
+        val heroes = coroutineScope {
+            fresh.map { r -> async { gate.withPermit {
+                val jw = runCatching { JustWatch.info(r.title) }.getOrNull()
+                NfHero(r, jw?.image ?: r.image, jw?.desc.orEmpty(), listOfNotNull(jw?.year?.takeIf { it > 0 }?.toString(), jw?.genres).filter { it.isNotBlank() })
+            } } }.awaitAll()
+        }
+        val h = NfHome(
+            picks = art(picks?.second.orEmpty().take(20)),
+            cont = art(cont?.second.orEmpty().take(12)).map { it.copy(sub = "Netflix") },
+            heroes = heroes,
+        )
+        cache = System.currentTimeMillis() to h
+        return h
     }
 
     fun open(ctx: Context, r: NfRecent) = if (r.id.isBlank()) openIn(ctx, listOf(
@@ -275,14 +305,36 @@ object WebRemote {
             android.view.KeyEvent.KEYCODE_DPAD_DOWN, android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> w.evaluateJavascript("window.aidMove && aidMove(1)", null)
             android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_LEFT -> w.evaluateJavascript("window.aidMove && aidMove(-1)", null)
             else -> w.evaluateJavascript("window.aidPress && aidPress()") { r ->
-                if (r?.contains("input") == true) {
-                    w.requestFocus()
-                    val imm = w.context.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
-                    imm.showSoftInput(w, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
-                }
+                val kind = r.orEmpty().trim('"')
+                if (kind.startsWith("input")) askText(w, kind.removePrefix("input:"))
             }
         }
         return true
+    }
+
+    /** Клавиатура внутри веб-страницы на ТВ сразу закрывается — спрашиваем текст своим окном и вписываем в поле. */
+    private fun askText(w: android.webkit.WebView, type: String) {
+        val secret = type == "password"
+        val edit = android.widget.EditText(w.context).apply {
+            inputType = if (secret) android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                        else android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+            isSingleLine = true
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+        }
+        fun put() {
+            val v = JSONObject.quote(edit.text.toString())
+            w.evaluateJavascript("window.aidPut && aidPut($v)", null)
+        }
+        val dlg = android.app.AlertDialog.Builder(w.context)
+            .setTitle(if (secret) "Пароль Netflix" else "Почта или телефон")
+            .setView(android.widget.FrameLayout(w.context).apply { setPadding(48, 16, 48, 0); addView(edit) })
+            .setPositiveButton("Готово") { _, _ -> put() }
+            .setNegativeButton("Отмена", null)
+            .create()
+        edit.setOnEditorActionListener { _, _, _ -> put(); dlg.dismiss(); true }
+        dlg.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        dlg.show()
+        edit.requestFocus()
     }
 }
 
@@ -306,8 +358,16 @@ private const val REMOTE_JS = """
   };
   window.aidPress = function(){
     var e = document.querySelector('.aid-f'); if (!e) { aidMove(1); return 'none'; }
-    if (e.tagName === 'INPUT' && e.type !== 'checkbox' && e.type !== 'submit') { e.focus(); e.click(); return 'input'; }
+    if (e.tagName === 'INPUT' && e.type !== 'checkbox' && e.type !== 'submit') { return 'input:' + (e.type || 'text'); }
     e.click(); return 'click';
+  };
+  // вписать текст в подсвеченное поле так, чтобы сайт (React) его увидел, и перейти дальше
+  window.aidPut = function(v){
+    var e = document.querySelector('.aid-f'); if (!e) return;
+    var set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    e.focus(); set.call(e, v);
+    e.dispatchEvent(new Event('input', {bubbles: true})); e.dispatchEvent(new Event('change', {bubbles: true}));
+    e.blur(); aidMove(1);
   };
 })();
 """
@@ -321,7 +381,7 @@ fun NetflixLoginScreen(onDone: () -> Unit) {
         androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text(if (inside) "Выберите свой профиль, затем нажмите «Готово»."
-                 else "Войдите в Netflix — Аид ТВ покажет, что вы недавно смотрели. Пароль вводится на сайте Netflix и в Аид ТВ не сохраняется.",
+                 else "Войдите в Netflix — Аид ТВ покажет подборку для вас и «Продолжить просмотр». Пароль вводится на сайте Netflix и в Аид ТВ не сохраняется.",
                 color = Mute, fontSize = 12.sp, modifier = Modifier.weight(1f))
             if (inside) TextTile("Готово") { Netflix.markLoggedIn(); onDone() }
         }
@@ -348,10 +408,17 @@ fun NetflixLoginScreen(onDone: () -> Unit) {
 }
 
 /** Поиск картинки по названию в каталоге JustWatch (для передач в «Каналах»). */
+data class JwInfo(val image: String, val desc: String, val year: Int, val genres: String)
+
 object JustWatch {
-    suspend fun image(query: String, same: (String) -> Boolean): String? = withContext(Dispatchers.IO) {
+    private fun norm(t: String) = t.lowercase().replace('ё', 'е').replace(Regex("""[^\p{L}\p{N}]"""), "")
+
+    /** Совпадение по названию (русскому или оригинальному): большой кадр, описание, год. */
+    suspend fun info(query: String): JwInfo? = withContext(Dispatchers.IO) {
+        val n = norm(query)
         val q = """query S(${'$'}c: Country!, ${'$'}f: TitleFilter) { popularTitles(country: ${'$'}c, filter: ${'$'}f, first: 8) {
-            edges { node { content(country: ${'$'}c, language: "ru") { title originalTitle posterUrl backdrops { backdropUrl } } } } } }"""
+            edges { node { content(country: ${'$'}c, language: "ru") { title originalTitle originalReleaseYear shortDescription posterUrl
+            backdrops { backdropUrl } genres { translation(language: "ru") } } } } } }"""
         val body = JSONObject().put("query", q).put("variables", JSONObject().put("c", "RU")
             .put("f", JSONObject().put("searchQuery", query))).toString()
         val j = Request.Builder().url("https://apis.justwatch.com/graphql")
@@ -359,13 +426,19 @@ object JustWatch {
         val edges = j.optJSONObject("data")?.optJSONObject("popularTitles")?.optJSONArray("edges") ?: return@withContext null
         for (k in 0 until edges.length()) {
             val c = edges.getJSONObject(k).optJSONObject("node")?.optJSONObject("content") ?: continue
-            if (!same(c.optString("title")) && !same(c.optString("originalTitle"))) continue
+            if (norm(c.optString("title")) != n && norm(c.optString("originalTitle")) != n) continue
             val path = c.optJSONArray("backdrops")?.optJSONObject(0)?.optString("backdropUrl")?.takeIf { it.isNotBlank() }
                 ?.replace("{profile}", "s1440") ?: c.optString("posterUrl").takeIf { it.isNotBlank() }?.replace("{profile}", "s332") ?: continue
-            return@withContext "https://images.justwatch.com" + path.replace("{format}", "webp")
+            val g = c.optJSONArray("genres")
+            val genres = (0 until (g?.length() ?: 0)).mapNotNull { g!!.optJSONObject(it)?.optString("translation")?.takeIf { s -> s.isNotBlank() } }
+                .take(2).joinToString(", ")
+            return@withContext JwInfo("https://images.justwatch.com" + path.replace("{format}", "webp"),
+                c.optString("shortDescription"), c.optInt("originalReleaseYear"), genres)
         }
         null
     }
+
+    suspend fun image(query: String, same: (String) -> Boolean): String? = info(query)?.image
 }
 
 // ======================= YouTube =======================

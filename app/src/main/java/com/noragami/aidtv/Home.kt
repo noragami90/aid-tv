@@ -112,9 +112,11 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
     val ctx = LocalContext.current
     val tvList by Iptv.channels.collectAsState()
     val nfOn = Netflix.loggedIn
-    val netflix by androidx.compose.runtime.produceState(emptyList<NfRecent>(), nfOn) {
-        if (nfOn) value = runCatching { Netflix.recent(ctx) }.onFailure { android.util.Log.w("AidNetflix", "recent", it) }.getOrDefault(emptyList())
+    val nf by androidx.compose.runtime.produceState<NfHome?>(null, nfOn) {
+        if (nfOn) value = runCatching { Netflix.home(ctx) }.onFailure { android.util.Log.w("AidNetflix", "home", it) }.getOrNull()
     }
+    val netflix = nf?.picks.orEmpty()
+    val nfCont = nf?.cont.orEmpty()
     val ytOn = YouTube.loggedIn
     val youtube by androidx.compose.runtime.produceState(emptyList<YtVideo>(), ytOn) {
         if (ytOn) value = runCatching { YouTube.subscriptionsFeed() }.getOrDefault(emptyList())
@@ -142,9 +144,17 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
     val launch = { app: TvApp -> Apps.launch(ctx, app.pkg) }
     val r = rows
     val heroes: List<HeroView> = when {
-        r != null && r.hot.isNotEmpty() -> r.hot.take(6).map { k ->
-            HeroView("kino.pub · горячее", k.title, itemMeta(k), k.plot, Accent, k.wide.ifBlank { k.poster },
-                listOf("▶  Смотреть" to { scope.launch { playNow(ctx, k) }; Unit }, "Подробнее" to { onOpen(k) }))
+        r != null && r.hot.isNotEmpty() -> {
+            val kp = r.hot.take(4).map { k ->
+                HeroView("kino.pub · горячее", k.title, itemMeta(k), k.plot, Accent, k.wide.ifBlank { k.poster },
+                    listOf("▶  Смотреть" to { scope.launch { playNow(ctx, k) }; Unit }, "Подробнее" to { onOpen(k) }))
+            }
+            val nfh = nf?.heroes.orEmpty().map { x ->
+                HeroView("netflix · новинки и популярное", x.item.title, x.meta, x.desc, Color(0xFF7A2A2A), x.image,
+                    listOf("▶  Смотреть в Netflix" to { Netflix.open(ctx, x.item) }))
+            }
+            // вперемешку: kino.pub, Netflix, kino.pub, …
+            (0 until maxOf(kp.size, nfh.size)).flatMap { i -> listOfNotNull(kp.getOrNull(i), nfh.getOrNull(i)) }
         }
         KinoPub.loggedIn && error.isNotBlank() -> listOf(HeroView("kino.pub", "Не удалось загрузить", emptyList(),
             "kino.pub не ответил: $error", Color(0xFF6A3A4A), "", listOf("Повторить" to { scope.launch { KinoStore.load(force = true) }; Unit })))
@@ -172,7 +182,10 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
                         item { Shelf("Приложения") { items(homeApps, key = { it.pkg }) { AppCard(it) { launch(it) } }; item { EditAppsCard(onEditApps) } } }
                         if (live.isNotEmpty()) item { Shelf("Сейчас в эфире") { items(live, key = { it.key }) { ch -> TvChannelCard(ch, clock) { TvActivity.play(ctx, live, live.indexOf(ch)) } } } }
                         else item { Shelf("Сейчас в эфире · пример") { items(Demo.channels) { ChannelCard(it) } } }
-                        if (r.watching.isNotEmpty()) item { Shelf("Продолжить просмотр") { items(r.watching, key = { it.id }) { KpWideCard(it) { onOpen(it) } } } }
+                        if (r.watching.isNotEmpty() || nfCont.isNotEmpty()) item { Shelf("Продолжить просмотр") {
+                            items(r.watching, key = { it.id }) { KpWideCard(it) { onOpen(it) } }
+                            items(nfCont, key = { "nf" + it.id }) { c -> NetflixCard(c) { Netflix.open(ctx, c) } }
+                        } }
                         if (youtube.isNotEmpty()) item { Shelf("YouTube · новое в подписках") { item { AppIconCard(ytApp, { if (ytApp != null) launch(ytApp) else YouTube.openHome(ctx) }) { YtLogo() } }; items(youtube, key = { it.id }) { v -> YtCard(v) { YouTube.open(ctx, v) } } } }
                         else if (!ytOn && YouTube.configured) item { Shelf("YouTube") { item { YtConnectCard(onYoutube) } } }
                         if (netflix.isNotEmpty()) item { Shelf("Netflix · ${Netflix.rowTitle}") { nfApp?.let { a -> item { AppIconCard(a, { launch(a) }) } }; items(netflix, key = { it.id }) { r -> NetflixCard(r) { Netflix.open(ctx, r) } } } }
