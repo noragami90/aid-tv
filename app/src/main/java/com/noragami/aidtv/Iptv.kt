@@ -12,6 +12,7 @@ import okhttp3.Request
 import org.xmlpull.v1.XmlPullParser
 import java.io.BufferedInputStream
 import java.io.File
+import kotlinx.coroutines.sync.withPermit
 import java.io.InputStream
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -30,7 +31,7 @@ data class TvChannel(
 )
 
 /** Передача из программы XMLTV; время — unix, мс. */
-data class Prog(val start: Long, val stop: Long, val title: String, val desc: String) {
+data class Prog(val start: Long, val stop: Long, val title: String, val desc: String, val icon: String = "") {
     fun progress(now: Long) = ((now - start).toFloat() / (stop - start).coerceAtLeast(1)).coerceIn(0f, 1f)
 }
 
@@ -184,6 +185,7 @@ object Iptv {
         var stop = 0L
         var title = ""
         var desc = ""
+        var icon = ""
         var ev = p.eventType
         while (ev != XmlPullParser.END_DOCUMENT) {
             if (ev == XmlPullParser.START_TAG) when (p.name) {
@@ -193,13 +195,14 @@ object Iptv {
                     if (id != null && id in ids) {
                         start = time(p.getAttributeValue(null, "start"))
                         stop = time(p.getAttributeValue(null, "stop"))
-                        if (stop > from && start < to) { ch = id; title = ""; desc = "" }
+                        if (stop > from && start < to) { ch = id; title = ""; desc = ""; icon = "" }
                     }
                 }
                 "title" -> if (ch != null && title.isEmpty()) title = p.nextText().trim()
                 "desc" -> if (ch != null && desc.isEmpty()) desc = p.nextText().trim().take(400)
+                "icon" -> if (ch != null && icon.isEmpty()) icon = p.getAttributeValue(null, "src").orEmpty().trim()
             } else if (ev == XmlPullParser.END_TAG && p.name == "programme") {
-                ch?.let { out.getOrPut(it) { ArrayList() } += Prog(start, stop, title, desc) }
+                ch?.let { out.getOrPut(it) { ArrayList() } += Prog(start, stop, title, desc, icon) }
                 ch = null
             }
             ev = p.next()
@@ -212,7 +215,8 @@ object Iptv {
             for ((id, list) in map) for (g in list) {
                 w.write(id); w.write("\t"); w.write(g.start.toString()); w.write("\t"); w.write(g.stop.toString()); w.write("\t")
                 w.write(g.title.replace('\t', ' ').replace('\n', ' ')); w.write("\t")
-                w.write(g.desc.replace('\t', ' ').replace('\n', ' ')); w.write("\n")
+                w.write(g.desc.replace('\t', ' ').replace('\n', ' ')); w.write("\t")
+                w.write(g.icon); w.write("\n")
             }
         }
     }
@@ -221,9 +225,42 @@ object Iptv {
         val out = HashMap<String, ArrayList<Prog>>()
         f.forEachLine { line ->
             val c = line.split('\t')
-            if (c.size >= 5 && c[0] in ids) out.getOrPut(c[0]) { ArrayList() } += Prog(c[1].toLong(), c[2].toLong(), c[3], c[4])
+            if (c.size >= 5 && c[0] in ids) out.getOrPut(c[0]) { ArrayList() } += Prog(c[1].toLong(), c[2].toLong(), c[3], c[4], c.getOrElse(5) { "" })
         }
         return out
+    }
+
+    // ---------- картинки передач ----------
+
+    private val arts = java.util.concurrent.ConcurrentHashMap<String, String>()   // название → картинка ("" — не нашли)
+    private val artLock = kotlinx.coroutines.sync.Semaphore(2)
+
+    /** «х/ф Идеальный брат» → «Идеальный брат»: только фильмы, мультфильмы и сериалы. Иначе null. */
+    private fun artQuery(title: String): String? {
+        val m = Regex("""^\s*(х/ф|м/ф|т/с|м/с|д/ф|д/с|а/ф|фильм|сериал)\s*(.+)$""", RegexOption.IGNORE_CASE).find(title) ?: return null
+        return m.groupValues[2].substringBefore('┆').substringBefore('|').substringBefore(" (")
+            .replace(Regex("""[«»"]"""), "")
+            .replace(Regex("""\s+\d+$"""), "")          // «Симпсоны 10» — номер сезона
+            .trim().takeIf { it.length >= 2 }
+    }
+
+    private fun norm(s: String) = s.lowercase().replace('ё', 'е').replace(Regex("""[^\p{L}\p{N}]"""), "")
+
+    /** Картинка к передаче: из программы передач, иначе постер с kino.pub — только при точном совпадении названия. */
+    suspend fun art(p: Prog): String? {
+        if (p.icon.isNotBlank()) return p.icon
+        val q = artQuery(p.title) ?: return null
+        arts[q]?.let { return it.ifBlank { null } }
+        if (!KinoPub.loggedIn) return null
+        val found = artLock.withPermit {
+            arts[q] ?: try {
+                val n = norm(q)
+                KinoPub.search(q).firstOrNull { k -> k.title.split(" / ").any { norm(it) == n } }
+                    ?.let { it.wide.ifBlank { it.poster } }.orEmpty()
+            } catch (e: Exception) { return null }
+        }
+        arts[q] = found
+        return found.ifBlank { null }
     }
 
     // ---------- архив ----------

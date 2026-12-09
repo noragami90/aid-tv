@@ -62,7 +62,13 @@ fun TvLogo(ch: TvChannel, size: Int = 32) {
 fun TvChannelCard(ch: TvChannel, now: Long, onClick: () -> Unit) {
     val epg by Iptv.epg.collectAsState()
     val prog = remember(epg, now, ch.key) { Iptv.now(ch, now) }
+    val art by produceState<String?>(null, prog?.title) { value = prog?.let { Iptv.art(it) } }
     Tile(onClick, Modifier.width(200.dp).height(112.dp), radius = 8) {
+        art?.let {
+            AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(Color.Black.copy(alpha = .35f), Color.Black.copy(alpha = .88f)))))
+        }
         Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 11.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TvLogo(ch)
