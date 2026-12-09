@@ -378,6 +378,11 @@ object YouTube {
         out
     }
 
+    fun openHome(ctx: Context) = openIn(ctx, listOf(
+        "com.google.android.youtube.tv" to "https://www.youtube.com/",
+        "com.google.android.youtube" to "https://www.youtube.com/",
+    ), "https://www.youtube.com/")
+
     fun open(ctx: Context, v: YtVideo) = openIn(ctx, listOf(
         "com.google.android.youtube.tv" to "https://www.youtube.com/watch?v=${v.id}",
         "com.google.android.youtube" to "https://www.youtube.com/watch?v=${v.id}",
