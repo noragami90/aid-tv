@@ -81,6 +81,8 @@ data class NfRecent(val id: String, val title: String, val sub: String, val date
 object Netflix {
     private const val HOME = "https://www.netflix.com"
     private var cache: Pair<Long, List<NfRecent>>? = null
+    /** Название ряда, как его называет Netflix («Подборка для вас»). */
+    var rowTitle = "Подборка для вас"
 
     /** Netflix отказывает встроенному браузеру Android («; wv» в строке браузера) — представляемся обычным Chrome. */
     const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -100,7 +102,7 @@ object Netflix {
         cache = null
     }
 
-    /** Читает историю в невидимом WebView (там куки входа и сам сайт знает номер своей сборки). */
+    /** Открывает главную netflix.com в невидимом WebView (с куками входа) и снимает ряд «Подборка для вас». */
     @android.annotation.SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     private suspend fun rawActivity(ctx: Context): String = withContext(Dispatchers.Main) {
         kotlinx.coroutines.withTimeout(30_000) {
@@ -121,23 +123,32 @@ object Netflix {
                         view.evaluateJavascript("""
                             (function(){
                               var n = 0;
+                              function items(row) {
+                                return Array.prototype.slice.call(row.querySelectorAll('a[href*="/watch/"], a[href*="/title/"]')).map(function(a){
+                                  var m = (a.getAttribute('href') || '').match(/(?:watch|title)\/(\d+)/);
+                                  var img = a.querySelector('img') || (a.closest('.slider-item') || a).querySelector('img');
+                                  var t = a.getAttribute('aria-label') || (img && img.getAttribute('alt')) || (a.innerText || '').trim();
+                                  return { id: m ? m[1] : '', title: t || '', image: img ? (img.currentSrc || img.src || '') : '' };
+                                }).filter(function(x){ return x.id && x.title; });
+                              }
                               function go() {
-                                var as = Array.prototype.slice.call(document.querySelectorAll('a[href*="/title/"]'));
-                                if (!as.length) { if (++n < 30) { setTimeout(go, 500); return; } Aid.result('ERR пусто на ' + location.pathname); return; }
-                                var out = as.map(function(a){
-                                  var row = a.closest('li') || a.parentElement && a.parentElement.parentElement || a;
-                                  var dt = row.querySelector('[class*="date"]');
-                                  var m = a.getAttribute('href').match(/title\/(\d+)/);
-                                  return { id: m ? m[1] : '', text: (a.innerText || '').trim(), date: dt ? dt.innerText.trim() : '' };
-                                }).filter(function(x){ return x.id && x.text; });
-                                Aid.result(JSON.stringify(out));
+                                var rows = Array.prototype.slice.call(document.querySelectorAll('.lolomoRow, [data-list-context]'));
+                                if (!rows.length) { if (++n < 40) { setTimeout(go, 500); return; } Aid.result('ERR нет рядов на ' + location.pathname); return; }
+                                var named = rows.map(function(r){
+                                  var h = r.querySelector('.row-header-title, h2, [class*="rowHeader"]');
+                                  return { title: h ? h.innerText.trim() : '', el: r };
+                                });
+                                var pick = named.filter(function(r){ return /для вас|for you|подборк/i.test(r.title); })[0]
+                                        || named.filter(function(r){ return r.title && !/продолж|continue|мой список|my list/i.test(r.title); })[0]
+                                        || named[0];
+                                Aid.result(JSON.stringify({ row: pick.title, items: items(pick.el) }));
                               }
                               go();
                             })();""".trimIndent(), null)
                     }
                 }
                 cont.invokeOnCancellation { web.post { web.destroy() } }
-                web.loadUrl("$HOME/viewingactivity")
+                web.loadUrl("$HOME/browse")
             }
         }
     }
@@ -148,24 +159,17 @@ object Netflix {
         android.util.Log.i("AidNetflix", "raw ${raw.length}: ${raw.take(300)}")
         if (raw == "LOGIN") { logout(); throw RuntimeException("Вход в Netflix устарел — войдите снова") }
         if (raw.startsWith("ERR")) throw RuntimeException(raw.removePrefix("ERR "))
-        // строки страницы «Просмотренное»: «Сериал: Сезон 1: «Серия»» или просто название фильма
-        val rows = JSONArray(raw)
-        val list = (0 until rows.length()).map { rows.getJSONObject(it) }.map { v ->
-            val parts = v.optString("text").split(": ", limit = 2)
-            val isEp = parts.size == 2
-            NfRecent(
-                id = v.optString("id"),
-                title = parts[0].trim(),
-                sub = if (isEp) parts[1].replace("\"", "").replace("«", "").replace("»", "").trim() else "Фильм",
-                date = 0L,
-                progress = 0f,
-                image = "",
-            ).let { r -> r to v.optString("date") }
-        }.distinctBy { it.first.title }.take(20).map { (r, d) -> if (d.isNotBlank() && !r.sub.contains(d)) r.copy(sub = listOf(r.sub, d).filter { it.isNotBlank() }.joinToString(" · ")) else r }
-        // картинок в истории нет — берём кадр из каталога JustWatch по названию
+        val j = JSONObject(raw)
+        j.optString("row").takeIf { it.isNotBlank() }?.let { rowTitle = it }
+        val arr = j.optJSONArray("items") ?: JSONArray()
+        val list = (0 until arr.length()).map { arr.getJSONObject(it) }.map { v ->
+            NfRecent(id = v.optString("id"), title = v.optString("title"), sub = "", date = 0L, progress = 0f, image = v.optString("image"))
+        }.distinctBy { it.id }.take(20)
+        // если Netflix не отдал обложку — ищем кадр в каталоге JustWatch по названию
         val gate = Semaphore(4)
         val withArt = coroutineScope {
             list.map { r -> async { gate.withPermit {
+                if (r.image.isNotBlank()) return@withPermit r
                 val n = r.title.lowercase().replace('ё', 'е').replace(Regex("""[^\p{L}\p{N}]"""), "")
                 r.copy(image = runCatching { JustWatch.image(r.title) { it.lowercase().replace('ё', 'е').replace(Regex("""[^\p{L}\p{N}]"""), "") == n } }.getOrNull().orEmpty())
             } } }.awaitAll()
