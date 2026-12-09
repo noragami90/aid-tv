@@ -82,9 +82,19 @@ object Netflix {
     private const val HOME = "https://www.netflix.com"
     private var cache: Pair<Long, List<NfRecent>>? = null
 
-    val loggedIn get() = runCatching { android.webkit.CookieManager.getInstance().getCookie(HOME).orEmpty().contains("NetflixId=") }.getOrDefault(false)
+    /** Netflix отказывает встроенному браузеру Android («; wv» в строке браузера) — представляемся обычным Chrome. */
+    const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+    private lateinit var ctx: Context
+    private val sp get() = ctx.getSharedPreferences("netflix", Context.MODE_PRIVATE)
+    fun init(c: Context) { if (!::ctx.isInitialized) ctx = c.applicationContext }
+
+    /** Вошёл ли пользователь: отмечаем сами по кнопке «Готово» (куки NetflixId есть и у гостя). */
+    val loggedIn get() = ::ctx.isInitialized && sp.getBoolean("in", false)
+    fun markLoggedIn() { android.webkit.CookieManager.getInstance().flush(); sp.edit().putBoolean("in", true).apply(); cache = null }
 
     fun logout() {
+        if (::ctx.isInitialized) sp.edit().clear().apply()
         android.webkit.CookieManager.getInstance().removeAllCookies(null)
         android.webkit.CookieManager.getInstance().flush()
         cache = null
@@ -100,6 +110,7 @@ object Netflix {
                 fun finish(s: String) { if (!done) { done = true; web.post { web.destroy() }; cont.resumeWith(Result.success(s)) } }
                 web.settings.javaScriptEnabled = true
                 web.settings.domStorageEnabled = true
+                web.settings.userAgentString = UA
                 web.addJavascriptInterface(object {
                     @android.webkit.JavascriptInterface fun result(s: String) = finish(s)
                 }, "Aid")
@@ -196,20 +207,26 @@ fun ConnectCard(title: String, hint: String, onClick: () -> Unit) {
 @android.annotation.SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun NetflixLoginScreen(onDone: () -> Unit) {
+    var inside by remember { mutableStateOf(false) }   // дошли до /browse — вход выполнен
     Column(Modifier.fillMaxSize().background(Bg)) {
-        Text("Войдите в Netflix — Аид ТВ покажет, что вы недавно смотрели. Пароль вводится на сайте Netflix и в Аид ТВ не сохраняется.",
-            color = Mute, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp))
+        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(if (inside) "Выберите свой профиль, затем нажмите «Готово»."
+                 else "Войдите в Netflix — Аид ТВ покажет, что вы недавно смотрели. Пароль вводится на сайте Netflix и в Аид ТВ не сохраняется.",
+                color = Mute, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            if (inside) TextTile("Готово") { Netflix.markLoggedIn(); onDone() }
+        }
         androidx.compose.ui.viewinterop.AndroidView({ c ->
             android.webkit.WebView(c).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
+                settings.userAgentString = Netflix.UA
+                settings.useWideViewPort = true
+                settings.loadWithOverviewMode = true
                 android.webkit.CookieManager.getInstance().setAcceptCookie(true)
                 webViewClient = object : android.webkit.WebViewClient() {
                     override fun onPageFinished(view: android.webkit.WebView, url: String) {
-                        if ("/browse" in url && Netflix.loggedIn) {   // после выбора профиля
-                            android.webkit.CookieManager.getInstance().flush()
-                            onDone()
-                        }
+                        if ("/browse" in url || "/profiles" in url) inside = true
                     }
                 }
                 loadUrl("https://www.netflix.com/login")

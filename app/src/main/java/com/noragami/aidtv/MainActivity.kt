@@ -98,6 +98,7 @@ class MainActivity : ComponentActivity() {
         KinoPub.init(this)
         Iptv.init(this)
         YouTube.init(this)
+        Netflix.init(this)
         // во весь экран: на ТВ строки состояния нет, на планшете прячем её
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
