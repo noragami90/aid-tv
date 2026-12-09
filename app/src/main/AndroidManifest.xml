@@ -52,6 +52,21 @@
             </intent-filter>
         </activity>
 
+        <!-- Кнопка настроек на пульте: система ищет панель лаунчера Google TV; он отключён — открываем настройки телевизора -->
+        <activity
+            android:name=".TvSettingsKey"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:permission="android.permission.STATUS_BAR_SERVICE"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.app.action.TOGGLE_NOTIFICATION_HANDLER_PANEL" />
+                <action android:name="android.app.action.OPEN_NOTIFICATION_HANDLER_PANEL" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".TvActivity"
             android:exported="false"
