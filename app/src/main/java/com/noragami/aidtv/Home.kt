@@ -106,6 +106,7 @@ data class HeroView(
     val tint: Color, val image: String, val buttons: List<Pair<String, () -> Unit>>,
 )
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, onYoutube: () -> Unit, onNetflix: () -> Unit, onEditApps: () -> Unit, onOpen: (KpItem) -> Unit) {
     val ctx = LocalContext.current
@@ -162,7 +163,7 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
     Box(Modifier.fillMaxSize().background(Bg)) {
         when (state.tab) {
             0 -> SearchScreen(onOpen)
-            1 -> {
+            1 -> androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides PlainScroll) {
                 Backdrop(heroes[hi].tint, heroes[hi].image, Modifier.fillMaxWidth().height(380.dp).graphicsLayer { alpha = fade })
                 val live = remember(tvList) { Iptv.homeRow() }
                 LazyColumn(state = list, contentPadding = PaddingValues(top = 60.dp, bottom = 48.dp)) {
@@ -429,6 +430,19 @@ fun AppCard(app: TvApp, onClick: () -> Unit) {
                 Spacer(Modifier.width(10.dp))
                 Text(app.label, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
+        }
+    }
+}
+
+/** Прокрутка без «опорной точки» Android TV: список двигается, только если элемент в фокусе не виден целиком. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private val PlainScroll = object : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val end = offset + size
+        return when {
+            offset >= 0f && end <= containerSize -> 0f
+            offset < 0f || size > containerSize -> offset
+            else -> end - containerSize
         }
     }
 }

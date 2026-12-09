@@ -105,7 +105,7 @@ object Netflix {
     /** Открывает главную netflix.com в невидимом WebView (с куками входа) и снимает ряд «Подборка для вас». */
     @android.annotation.SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     private suspend fun rawActivity(ctx: Context): String = withContext(Dispatchers.Main) {
-        kotlinx.coroutines.withTimeout(30_000) {
+        kotlinx.coroutines.withTimeout(45_000) {
             kotlinx.coroutines.suspendCancellableCoroutine { cont ->
                 val web = android.webkit.WebView(ctx)
                 var done = false
@@ -161,9 +161,10 @@ object Netflix {
                                   var el = Array.prototype.slice.call(document.querySelectorAll('a, button, [role=button], li, span, div'))
                                     .filter(function(e){ return name && (e.innerText || '').trim() === name; })
                                     .map(function(e){ return e.closest('a, button, [role=button], li') || e; })[0];
-                                  if (el) { el.click(); n = 0; setTimeout(go, 1500); return; }
+                                  if (el) { window.aidClicked = el.tagName + '.' + String(el.className).slice(0, 60); el.click(); n = 7; setTimeout(go, 1500); return; }
+                                  window.aidClicked = 'нет элемента для ' + (name ? 'имени' : 'профиля');
                                 }
-                                if (!rows.length) { if (++n < 40) { setTimeout(go, 500); return; } var cls = {}; Array.prototype.slice.call(document.querySelectorAll('[class]')).forEach(function(e){ String(e.className).split(/\s+/).forEach(function(c){ if (/row|lolomo|profile|slider|title|gate|billboard/i.test(c)) cls[c] = 1; }); }); var fc = (window.netflix && netflix.falcorCache) ? Object.keys(netflix.falcorCache).join(',') : 'none'; Aid.result('ERR нет рядов: ' + location.pathname + ' | falcor=' + fc + ' | text=' + (document.body ? document.body.innerText.length : -1) + ' | ' + document.title + ' | links=' + document.querySelectorAll('a[href*="/watch/"], a[href*="/title/"]').length + ' | ' + Object.keys(cls).slice(0, 60).join(' ')); return; }
+                                if (!rows.length) { if (++n < 40) { setTimeout(go, 500); return; } var cls = {}; Array.prototype.slice.call(document.querySelectorAll('[class]')).forEach(function(e){ String(e.className).split(/\s+/).forEach(function(c){ if (/row|lolomo|profile|slider|title|gate|billboard/i.test(c)) cls[c] = 1; }); }); var fc = (window.netflix && netflix.falcorCache) ? Object.keys(netflix.falcorCache).join(',') : 'none'; Aid.result('ERR нет рядов: ' + location.pathname + ' | falcor=' + fc + ' | clicked=' + (window.aidClicked || '-') + ' | text=' + (document.body ? document.body.innerText.replace(/\s+/g, ' ').slice(0, 160) : -1) + ' | ' + document.title + ' | links=' + document.querySelectorAll('a[href*="/watch/"], a[href*="/title/"]').length + ' | ' + Object.keys(cls).slice(0, 60).join(' ')); return; }
                                 var named = rows.map(function(r){
                                   var h = r.querySelector('.row-header-title, h2, [class*="rowHeader"]');
                                   return { title: h ? h.innerText.trim() : '', el: r };
