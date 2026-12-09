@@ -2,6 +2,7 @@ package com.noragami.aidtv
 
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -47,6 +48,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,6 +81,8 @@ import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import coil.compose.AsyncImage
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -87,15 +91,29 @@ import androidx.compose.foundation.lazy.grid.items as gridItems
 // Размеры — из макета 1920×1080 (design/home.html), поделённые на 2: на ТВ 1080p это 960×540 dp.
 private val SIDE = 48.dp
 private val GAP = 13.dp
-private val TABS = listOf("Главная", "Фильмы", "Сериалы", "Каналы", "Приложения")
+private val TABS = listOf("Поиск", "Главная", "Фильмы", "Сериалы", "Каналы", "Приложения")
+
+/** Что выбрано на главной — живёт дольше экрана (переживает «Назад» из карточки фильма). */
+class HomeState {
+    var tab by mutableIntStateOf(1)
+    var hero by mutableIntStateOf(0)
+}
+
+/** Большой баннер сверху: фильм kino.pub, приглашение войти или пример. */
+data class HeroView(
+    val source: String, val title: String, val meta: List<String>, val desc: String,
+    val tint: Color, val image: String, val buttons: List<Pair<String, () -> Unit>>,
+)
 
 @Composable
-fun HomeScreen(onSettings: () -> Unit) {
+fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, onOpen: (KpItem) -> Unit) {
     val ctx = LocalContext.current
-    var tab by remember { mutableIntStateOf(0) }
-    var hero by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
     var apps by remember { mutableStateOf(emptyList<TvApp>()) }
     LaunchedEffect(Unit) { apps = Apps.list(ctx) }
+    val rows by KinoStore.rows.collectAsState()
+    val error by KinoStore.error.collectAsState()
+    LaunchedEffect(Unit) { KinoStore.load() }
     val list = rememberLazyListState()
     // фон-герой гаснет, когда ряды поднимаются
     val fade by remember {
@@ -105,34 +123,57 @@ fun HomeScreen(onSettings: () -> Unit) {
         }
     }
     val launch = { app: TvApp -> Apps.launch(ctx, app.pkg) }
+    val r = rows
+    val heroes: List<HeroView> = when {
+        r != null && r.hot.isNotEmpty() -> r.hot.take(6).map { k ->
+            HeroView("kino.pub · горячее", k.title, itemMeta(k), k.plot, Accent, k.wide.ifBlank { k.poster },
+                listOf("▶  Смотреть" to { onOpen(k) }))
+        }
+        KinoPub.loggedIn && error.isNotBlank() -> listOf(HeroView("kino.pub", "Не удалось загрузить", emptyList(),
+            "kino.pub не ответил: $error", Color(0xFF6A3A4A), "", listOf("Повторить" to { scope.launch { KinoStore.load(force = true) }; Unit })))
+        KinoPub.loggedIn -> listOf(HeroView("kino.pub", "Загружаю…", emptyList(), "", Color(0xFF4A6A7A), "", emptyList()))
+        else -> listOf(HeroView("kino.pub", "Подключите kino.pub", emptyList(),
+            "Войдите по коду — и здесь появятся ваши фильмы, сериалы и «Продолжить просмотр».",
+            Color(0xFF4A6A7A), "", listOf("Войти" to onLogin))) +
+            Demo.heroes.map { d -> HeroView(d.source + " · пример", d.title, d.meta, d.desc, d.tint, "", listOf("▶  Смотреть" to { toastSoon(ctx) })) }
+    }
+    val hi = state.hero.mod(heroes.size)
 
     Box(Modifier.fillMaxSize().background(Bg)) {
-        if (tab == 0) {
-            Backdrop(Demo.heroes[hero].tint, Modifier.fillMaxWidth().height(380.dp).graphicsLayer { alpha = fade })
-            LazyColumn(state = list, contentPadding = PaddingValues(top = 60.dp, bottom = 48.dp)) {
-                item { HeroBlock(hero) { hero = (it + Demo.heroes.size) % Demo.heroes.size } }
-                item { Shelf("Продолжить просмотр") { items(Demo.resume) { WideCard(it) } } }
-                item { Shelf("Приложения") { items(apps, key = { it.pkg }) { AppCard(it) { launch(it) } } } }
-                item { Shelf("Сейчас в эфире") { items(Demo.channels) { ChannelCard(it) } } }
-                item { Shelf("Новинки kino.pub") { items(Demo.fresh) { PosterCard(it) } } }
+        when (state.tab) {
+            0 -> SearchScreen(onOpen)
+            1 -> {
+                Backdrop(heroes[hi].tint, heroes[hi].image, Modifier.fillMaxWidth().height(380.dp).graphicsLayer { alpha = fade })
+                LazyColumn(state = list, contentPadding = PaddingValues(top = 60.dp, bottom = 48.dp)) {
+                    item { HeroBlock(heroes[hi], hi, heroes.size) { state.hero = it } }
+                    if (r != null) {
+                        if (r.watching.isNotEmpty()) item { Shelf("Продолжить просмотр") { items(r.watching, key = { it.id }) { KpWideCard(it) { onOpen(it) } } } }
+                        item { Shelf("Приложения") { items(apps, key = { it.pkg }) { AppCard(it) { launch(it) } } } }
+                        item { Shelf("Сейчас в эфире · пример") { items(Demo.channels) { ChannelCard(it) } } }
+                        if (r.movies.isNotEmpty()) item { Shelf("Новые фильмы") { items(r.movies, key = { it.id }) { KpPosterCard(it) { onOpen(it) } } } }
+                        if (r.serials.isNotEmpty()) item { Shelf("Новые сериалы") { items(r.serials, key = { it.id }) { KpPosterCard(it) { onOpen(it) } } } }
+                        if (r.popular.isNotEmpty()) item { Shelf("Популярные сериалы") { items(r.popular, key = { it.id }) { KpPosterCard(it) { onOpen(it) } } } }
+                    } else {
+                        item { Shelf("Приложения") { items(apps, key = { it.pkg }) { AppCard(it) { launch(it) } } } }
+                        item { Shelf("Продолжить просмотр · пример") { items(Demo.resume) { WideCard(it) } } }
+                        item { Shelf("Сейчас в эфире · пример") { items(Demo.channels) { ChannelCard(it) } } }
+                        item { Shelf("Новинки kino.pub · пример") { items(Demo.fresh) { PosterCard(it) } } }
+                    }
+                }
             }
-        } else if (tab == 4) {
-            LazyVerticalGrid(
+            2 -> CatalogScreen("movie", onOpen)
+            3 -> CatalogScreen("serial", onOpen)
+            5 -> LazyVerticalGrid(
                 columns = GridCells.Adaptive(150.dp),
                 contentPadding = PaddingValues(start = SIDE, end = SIDE, top = 80.dp, bottom = 40.dp),
                 horizontalArrangement = Arrangement.spacedBy(GAP),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) { gridItems(apps, key = { it.pkg }) { AppCard(it) { launch(it) } } }
-        } else {
-            Box(Modifier.fillMaxSize().padding(top = 60.dp), contentAlignment = Alignment.Center) {
-                Text(
-                    if (tab == 3) "Каналы появятся, когда подключим IPTV-плейлист"
-                    else "Фильмы и сериалы появятся, когда подключим kino.pub и Plex",
-                    color = Mute, fontSize = 15.sp,
-                )
+            else -> Box(Modifier.fillMaxSize().padding(top = 60.dp), contentAlignment = Alignment.Center) {
+                Text("Каналы появятся, когда подключим IPTV-плейлист", color = Mute, fontSize = 15.sp)
             }
         }
-        TopBar(tab, onTab = { tab = it }, onSettings = onSettings, solid = tab != 0 || fade < .98f)
+        TopBar(state.tab, onTab = { state.tab = it }, onSettings = onSettings, solid = state.tab != 1 || fade < .98f)
         AidCard(Modifier.align(Alignment.BottomCenter))
     }
 }
@@ -197,21 +238,26 @@ fun Orb(size: Dp, listening: Boolean, on: Boolean = true) {
 // ---------- герой ----------
 
 @Composable
-fun Backdrop(tint: Color, modifier: Modifier) {
+fun Backdrop(tint: Color, image: String, modifier: Modifier) {
     val c by animateColorAsState(tint, tween(600), label = "backdrop")
-    Box(modifier.drawBehind {
-        drawRect(Brush.radialGradient(
-            listOf(c, lerp(c, Bg, .55f), Bg),
-            center = Offset(size.width * .75f, size.height * .4f), radius = size.width * .55f))
-        drawRect(Brush.horizontalGradient(0f to Bg, .32f to Bg.copy(alpha = .85f), .7f to Bg.copy(alpha = .1f), 1f to Bg.copy(alpha = 0f)))
-        drawRect(Brush.verticalGradient(.55f to Bg.copy(alpha = 0f), 1f to Bg))
-    })
+    Box(modifier) {
+        if (image.isBlank()) Box(Modifier.fillMaxSize().drawBehind {
+            drawRect(Brush.radialGradient(
+                listOf(c, lerp(c, Bg, .55f), Bg),
+                center = Offset(size.width * .75f, size.height * .4f), radius = size.width * .55f))
+        })
+        else Crossfade(image, Modifier.fillMaxSize(), label = "backdrop-image") { url ->
+            AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = .8f)
+        }
+        Box(Modifier.fillMaxSize().drawBehind {
+            drawRect(Brush.horizontalGradient(0f to Bg, .32f to Bg.copy(alpha = .85f), .7f to Bg.copy(alpha = .1f), 1f to Bg.copy(alpha = 0f)))
+            drawRect(Brush.verticalGradient(.55f to Bg.copy(alpha = 0f), 1f to Bg))
+        })
+    }
 }
 
 @Composable
-fun HeroBlock(index: Int, onHero: (Int) -> Unit) {
-    val ctx = LocalContext.current
-    val h = Demo.heroes[index]
+fun HeroBlock(h: HeroView, index: Int, count: Int, onHero: (Int) -> Unit) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     Column(Modifier.padding(start = SIDE, top = 45.dp).width(440.dp).height(290.dp)) {
@@ -227,9 +273,9 @@ fun HeroBlock(index: Int, onHero: (Int) -> Unit) {
         }
         Text(h.desc, color = Color(0xFFCFCAC3), fontSize = 12.5.sp, lineHeight = 18.sp, maxLines = 3,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 11.dp))
-        val labels = listOf("▶  Смотреть", "Трейлер", "＋  В закладки")
+        val labels = h.buttons
         Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            labels.forEachIndexed { i, label ->
+            labels.forEachIndexed { i, (label, action) ->
                 val edge = Modifier.onPreviewKeyEvent { e ->
                     when {
                         e.type != KeyEventType.KeyDown -> false
@@ -238,13 +284,11 @@ fun HeroBlock(index: Int, onHero: (Int) -> Unit) {
                         else -> false
                     }
                 }
-                HeroButton(label, if (i == 0) edge.focusRequester(first) else edge) {
-                    Toast.makeText(ctx, "Это пример — kino.pub подключим на следующем этапе", Toast.LENGTH_SHORT).show()
-                }
+                HeroButton(label, if (i == 0) edge.focusRequester(first) else edge) { action() }
             }
         }
         Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Demo.heroes.indices.forEach { i ->
+            if (count > 1) (0 until count).forEach { i ->
                 Box(Modifier.size(width = if (i == index) 17.dp else 5.dp, height = 5.dp).clip(RoundedCornerShape(3.dp))
                     .background(if (i == index) Ink else Dim))
             }

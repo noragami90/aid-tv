@@ -29,6 +29,8 @@ jobs:
       - name: Сборка
         env:
           AIDTV_KEYSTORE_PASSWORD: ${{ secrets.AIDTV_KEYSTORE_PASSWORD }}
+          KINOPUB_CLIENT_ID: ${{ secrets.KINOPUB_CLIENT_ID }}
+          KINOPUB_CLIENT_SECRET: ${{ secrets.KINOPUB_CLIENT_SECRET }}
         run: gradle --no-daemon assembleRelease
       - run: cp app/build/outputs/apk/release/app-release.apk aidtv.apk
       - uses: actions/upload-artifact@v4

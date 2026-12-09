@@ -14,6 +14,14 @@ android {
         targetSdk = 35
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "0.1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+        // Доступ приложения к API kino.pub (OAuth device flow). Не в коде: из секретов
+        // GitHub (KINOPUB_CLIENT_ID / KINOPUB_CLIENT_SECRET) или из local.properties.
+        val local = java.util.Properties().apply {
+            rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+        }
+        fun conf(k: String) = (System.getenv(k) ?: local.getProperty(k) ?: "").replace("\"", "")
+        buildConfigField("String", "KINOPUB_CLIENT_ID", "\"${conf("KINOPUB_CLIENT_ID")}\"")
+        buildConfigField("String", "KINOPUB_CLIENT_SECRET", "\"${conf("KINOPUB_CLIENT_SECRET")}\"")
     }
 
     // Постоянный ключ подписи — локально (aidtv.keystore, в .gitignore) или из
@@ -41,7 +49,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
 }
 
 dependencies {
@@ -56,4 +64,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-service:2.8.7")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("io.coil-kt:coil-compose:2.7.0")
+    val media3 = "1.5.1"
+    implementation("androidx.media3:media3-exoplayer:$media3")
+    implementation("androidx.media3:media3-exoplayer-hls:$media3")
+    implementation("androidx.media3:media3-ui:$media3")
 }

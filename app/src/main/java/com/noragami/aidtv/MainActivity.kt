@@ -34,6 +34,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.key
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -74,10 +78,17 @@ val Mute = Color(0xFF8F8A83)
 val Accent = Color(0xFFD49A76)
 val Dim = Color(0xFF6B665F)
 
+sealed interface Screen {
+    data object Settings : Screen
+    data object Login : Screen
+    data class Details(val item: KpItem) : Screen
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AidOverlayService.start(this)
+        KinoPub.init(this)
         // во весь экран: на ТВ строки состояния нет, на планшете прячем её
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
@@ -86,16 +97,22 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = Bg, surface = Surf, primary = Accent, onSurface = Ink)) {
-                var screen by remember { mutableStateOf("home") }
+                val home = remember { HomeState() }
+                // стек экранов поверх главной: карточка фильма → похожий → …
+                val stack = remember { mutableStateListOf<Screen>() }
+                val top = stack.lastOrNull()
                 Box(Modifier.fillMaxSize().background(Bg)) {
-                    when (screen) {
-                        "settings" -> SettingsScreen(onBack = { screen = "home" })
-                        else -> HomeScreen(onSettings = { screen = "settings" })
+                    when (top) {
+                        null -> HomeScreen(home, onSettings = { stack += Screen.Settings }, onLogin = { stack += Screen.Login },
+                            onOpen = { stack += Screen.Details(it) })
+                        Screen.Settings -> SettingsScreen(onBack = { stack.removeLastOrNull() }, onLogin = { stack += Screen.Login })
+                        Screen.Login -> LoginScreen(onDone = { stack.clear() })
+                        is Screen.Details -> key(top.item.id, stack.size) { DetailsScreen(top.item) { stack += Screen.Details(it) } }
                     }
                 }
+                BackHandler(enabled = top != null) { stack.removeLastOrNull() }
                 // Главный экран: «Назад» с него никуда не ведёт
-                BackHandler(enabled = screen != "home") { screen = "home" }
-                BackHandler(enabled = screen == "home") { }
+                BackHandler(enabled = top == null) { home.tab = 1 }
             }
         }
     }
@@ -152,14 +169,14 @@ fun TextTile(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onLogin: () -> Unit) {
     val ctx = LocalContext.current
     val prefs = remember { Prefs(ctx) }
     var host by remember { mutableStateOf(prefs.host) }
     var overlayOk by remember { mutableStateOf(Settings.canDrawOverlays(ctx)) }
     var note by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { while (true) { overlayOk = Settings.canDrawOverlays(ctx); delay(2_000) } }
-    Column(Modifier.fillMaxSize().padding(horizontal = 56.dp, vertical = 36.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 56.dp, vertical = 36.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Text("Настройки", color = Ink, fontSize = 30.sp)
         Panel(Modifier.fillMaxWidth()) {
             Label("Адрес Аида (Pi)")
@@ -192,6 +209,14 @@ fun SettingsScreen(onBack: () -> Unit) {
                     }
                 }
             }
+        }
+        Panel(Modifier.fillMaxWidth()) {
+            Label("kino.pub")
+            var inKp by remember { mutableStateOf(KinoPub.loggedIn) }
+            Text(if (inKp) "Вход выполнен." else "Не подключено.", color = Ink, fontSize = 17.sp)
+            Spacer(Modifier.height(12.dp))
+            if (inKp) TextTile("Выйти") { KinoPub.logout(); KinoStore.rows.value = null; inKp = false }
+            else TextTile("Войти", onLogin)
         }
         Panel(Modifier.fillMaxWidth()) {
             Label("Главный экран")

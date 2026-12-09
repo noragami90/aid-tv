@@ -1,0 +1,391 @@
+package com.noragami.aidtv
+
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.tv.material3.Surface
+import androidx.tv.material3.Text
+import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.lazy.grid.items as gridItems
+
+/** Ряды главного экрана из kino.pub. */
+data class KinoRows(
+    val watching: List<KpItem>, val hot: List<KpItem>, val movies: List<KpItem>,
+    val serials: List<KpItem>, val popular: List<KpItem>,
+)
+
+/** Загруженное держим между экранами — чтобы «Назад» не перезагружал главную. */
+object KinoStore {
+    val rows = MutableStateFlow<KinoRows?>(null)
+    val error = MutableStateFlow("")
+    private var loadedAt = 0L
+
+    suspend fun load(force: Boolean = false) {
+        if (!KinoPub.loggedIn) { rows.value = null; return }
+        if (!force && rows.value != null && System.currentTimeMillis() - loadedAt < 10 * 60_000) return
+        try {
+            val watching = KinoPub.watching()
+            val hot = runCatching { KinoPub.hot("movie") }.getOrDefault(emptyList())
+            val movies = runCatching { KinoPub.fresh("movie") }.getOrDefault(emptyList())
+            val serials = runCatching { KinoPub.fresh("serial") }.getOrDefault(emptyList())
+            val popular = runCatching { KinoPub.popular("serial") }.getOrDefault(emptyList())
+            rows.value = KinoRows(watching, hot, movies, serials, popular)
+            error.value = ""
+            loadedAt = System.currentTimeMillis()
+        } catch (e: Exception) {
+            error.value = e.message.orEmpty()
+        }
+    }
+}
+
+fun qualityLabel(q: Int) = when { q >= 2160 -> "4K"; q >= 1080 -> "1080p"; q >= 720 -> "720p"; else -> "" }
+
+fun itemMeta(it: KpItem): List<String> = listOfNotNull(
+    it.year.takeIf { y -> y > 0 }?.toString(),
+    it.genres.take(2).joinToString(", ").ifBlank { null },
+    if (it.isSerial) "Сериал" else it.duration.takeIf { d -> d > 0 }?.let { d -> fmtDuration(d) },
+    qualityLabel(it.quality).ifBlank { null },
+    it.rating.takeIf { r -> r > 0 }?.let { r -> "★ " + "%.1f".format(r).replace('.', ',') },
+)
+
+// ---------- карточки ----------
+
+@Composable
+fun KpPosterCard(it: KpItem, onClick: () -> Unit) {
+    Tile(onClick, Modifier.width(110.dp).height(165.dp), radius = 8) {
+        Box(Modifier.fillMaxSize().background(Surf2)) {
+            AsyncImage(it.poster, it.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+    }
+}
+
+@Composable
+fun KpWideCard(it: KpItem, onClick: () -> Unit) {
+    Tile(onClick, Modifier.width(200.dp).height(112.dp), radius = 8) {
+        Box(Modifier.fillMaxSize().background(Surf2), contentAlignment = Alignment.BottomStart) {
+            AsyncImage(it.wide.ifBlank { it.poster }, it.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .85f))))
+                    .padding(start = 10.dp, end = 10.dp, top = 22.dp, bottom = 9.dp),
+            ) {
+                Text(it.title, color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val sub = when {
+                    it.newEpisodes > 0 -> "Новых серий: ${it.newEpisodes}"
+                    it.isSerial -> "Сериал"
+                    else -> "Фильм"
+                }
+                Text(sub, color = if (it.newEpisodes > 0) Accent else Color(0xFFBDB7AF), fontSize = 9.sp)
+            }
+        }
+    }
+}
+
+// ---------- вход ----------
+
+@Composable
+fun LoginScreen(onDone: () -> Unit) {
+    var code by remember { mutableStateOf<KpCode?>(null) }
+    var error by remember { mutableStateOf("") }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(attempt) {
+        error = ""
+        code = null
+        if (!KinoPub.configured) { error = "В этой сборке нет ключа доступа к API kino.pub."; return@LaunchedEffect }
+        try {
+            val c = KinoPub.deviceCode()
+            code = c
+            val until = System.currentTimeMillis() + c.expiresIn * 1000L
+            while (System.currentTimeMillis() < until) {
+                delay(c.interval * 1000L)
+                if (KinoPub.pollCode(c.code)) { KinoStore.load(force = true); onDone(); return@LaunchedEffect }
+            }
+            error = "Код устарел."
+        } catch (e: Exception) {
+            error = "kino.pub не ответил: ${e.message}"
+        }
+    }
+    Column(Modifier.fillMaxSize().background(Bg).padding(horizontal = 96.dp, vertical = 60.dp), verticalArrangement = Arrangement.Center) {
+        Text("KINO.PUB", color = Accent, fontSize = 11.sp, letterSpacing = 1.4.sp)
+        Text("Вход по коду", color = Ink, fontSize = 34.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp, bottom = 22.dp))
+        val c = code
+        if (c != null) {
+            Text("1. Откройте на телефоне или компьютере", color = Mute, fontSize = 15.sp)
+            Text(c.url.removePrefix("https://"), color = Ink, fontSize = 24.sp, modifier = Modifier.padding(top = 4.dp, bottom = 18.dp))
+            Text("2. Введите код", color = Mute, fontSize = 15.sp)
+            Text(c.userCode, color = Accent, fontSize = 56.sp, fontWeight = FontWeight.Medium, letterSpacing = 8.sp, modifier = Modifier.padding(top = 4.dp, bottom = 18.dp))
+            Text("Экран сам продолжит, как только вы подтвердите вход.", color = Dim, fontSize = 13.sp)
+        } else if (error.isBlank()) {
+            Text("Получаю код…", color = Mute, fontSize = 16.sp)
+        }
+        if (error.isNotBlank()) {
+            Text(error, color = Mute, fontSize = 16.sp)
+            Spacer(Modifier.height(18.dp))
+            HeroButton("Попробовать снова", Modifier) { attempt++ }
+        }
+    }
+}
+
+// ---------- карточка фильма / сериала ----------
+
+@Composable
+fun DetailsScreen(item: KpItem, onOpen: (KpItem) -> Unit) {
+    val ctx = LocalContext.current
+    var details by remember(item.id) { mutableStateOf<KpDetails?>(null) }
+    var similar by remember(item.id) { mutableStateOf(emptyList<KpItem>()) }
+    var error by remember(item.id) { mutableStateOf("") }
+    var season by remember(item.id) { mutableIntStateOf(-1) }
+    var reload by remember { mutableIntStateOf(0) }
+    val first = remember { FocusRequester() }
+    LaunchedEffect(item.id, reload) {
+        try {
+            val d = KinoPub.details(item.id)
+            details = d
+            if (season < 0) season = d.resume?.season ?: d.seasons.firstOrNull() ?: 0
+            similar = runCatching { KinoPub.similar(item.id) }.getOrDefault(emptyList())
+        } catch (e: Exception) { error = e.message.orEmpty() }
+    }
+    // вернулись из плеера — обновить «где остановились»
+    androidx.lifecycle.compose.LifecycleResumeEffect(item.id) { reload++; onPauseOrDispose { } }
+    val it = details?.item ?: item
+    Box(Modifier.fillMaxSize().background(Bg)) {
+        Box(Modifier.fillMaxWidth().fillMaxHeight(.78f)) {
+            AsyncImage(it.wide.ifBlank { it.poster }, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = .55f)
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Bg, .45f to Bg.copy(alpha = .75f), 1f to Bg.copy(alpha = 0f))))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.5f to Bg.copy(alpha = 0f), 1f to Bg)))
+        }
+        LazyColumn(contentPadding = PaddingValues(top = 56.dp, bottom = 40.dp)) {
+            item {
+                Column(Modifier.padding(start = 48.dp, end = 48.dp).width(520.dp)) {
+                    Text((if (it.isSerial) "kino.pub · сериал" else "kino.pub · фильм").uppercase(), color = Accent, fontSize = 10.sp, letterSpacing = 1.4.sp)
+                    Text(it.title, color = Ink, fontSize = 36.sp, lineHeight = 39.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                    if (it.original.isNotBlank()) Text(it.original, color = Mute, fontSize = 14.sp, maxLines = 1)
+                    Row(Modifier.padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        (itemMeta(it) + it.countries.take(1)).forEach { m -> Text(m, color = Mute, fontSize = 12.sp) }
+                    }
+                    Text(it.plot, color = Color(0xFFCFCAC3), fontSize = 12.5.sp, lineHeight = 18.sp, maxLines = 4,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 11.dp))
+                    val d = details
+                    Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        when {
+                            d == null && error.isBlank() -> Text("Загружаю…", color = Mute, fontSize = 13.sp)
+                            d == null -> Text("Не загрузилось: $error", color = Mute, fontSize = 13.sp)
+                            d.videos.isEmpty() -> Text("Видео пока нет", color = Mute, fontSize = 13.sp)
+                            else -> {
+                                val r = d.resume ?: d.videos.first()
+                                val label = when {
+                                    r.time > 0 && it.isSerial -> "▶  Продолжить · С${r.season} Э${r.number} · ${fmtTime(r.time)}"
+                                    r.time > 0 -> "▶  Продолжить с ${fmtTime(r.time)}"
+                                    it.isSerial && (r.season > 1 || r.number > 1) -> "▶  Смотреть С${r.season} Э${r.number}"
+                                    else -> "▶  Смотреть"
+                                }
+                                HeroButton(label, Modifier.focusRequester(first)) {
+                                    PlayerActivity.play(ctx, it, d.videos, d.videos.indexOf(r))
+                                }
+                                if (r.time > 0) HeroButton("С начала", Modifier) {
+                                    PlayerActivity.play(ctx, it, d.videos, d.videos.indexOf(r), start = 0)
+                                }
+                                LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+                            }
+                        }
+                    }
+                }
+            }
+            val d = details
+            if (d != null && it.isSerial && d.videos.isNotEmpty()) {
+                item {
+                    LazyRow(contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 26.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        items(d.seasons) { s -> Pill("Сезон $s", s == season) { season = s } }
+                    }
+                }
+                item {
+                    val eps = d.videos.filter { v -> v.season == season }
+                    LazyRow(contentPadding = PaddingValues(horizontal = 48.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+                        items(eps, key = { v -> v.id }) { v -> EpisodeCard(v) { PlayerActivity.play(ctx, it, d.videos, d.videos.indexOf(v)) } }
+                    }
+                }
+            }
+            if (similar.isNotEmpty()) item {
+                Shelf("Похожие") { items(similar, key = { s -> s.id }) { s -> KpPosterCard(s) { onOpen(s) } } }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun Pill(text: String, on: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (on) Surf2 else Color.Transparent, contentColor = if (on) Ink else Mute,
+            focusedContainerColor = Ink, focusedContentColor = Bg),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+    ) { Text(text, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp)) }
+}
+
+@Composable
+fun EpisodeCard(v: KpVideo, onClick: () -> Unit) {
+    Column(Modifier.width(176.dp)) {
+        Tile(onClick, Modifier.width(176.dp).height(99.dp), radius = 8) {
+            Box(Modifier.fillMaxSize().background(Surf2), contentAlignment = Alignment.BottomStart) {
+                AsyncImage(v.thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                val p = when { v.watched -> 1f; v.duration > 0 -> v.time.toFloat() / v.duration; else -> 0f }
+                if (p > 0f) Box(Modifier.padding(8.dp).fillMaxWidth().height(2.5.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = .3f))) {
+                    Box(Modifier.fillMaxWidth(p.coerceIn(0f, 1f)).height(2.5.dp).background(Accent))
+                }
+            }
+        }
+        Text("${v.number}. ${v.title.ifBlank { "Серия ${v.number}" }}", color = if (v.watched) Mute else Ink, fontSize = 11.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+        if (v.duration > 0) Text(fmtDuration(v.duration), color = Dim, fontSize = 9.sp)
+    }
+}
+
+// ---------- каталог и поиск ----------
+
+private val SORTS = listOf("Популярные" to "popular", "Новые" to "fresh", "Горячие" to "hot")
+
+@Composable
+fun CatalogScreen(type: String, onOpen: (KpItem) -> Unit) {
+    var sort by remember(type) { mutableIntStateOf(0) }
+    val items = remember(type, sort) { mutableStateListOf<KpItem>() }
+    var page by remember(type, sort) { mutableIntStateOf(1) }
+    var loading by remember(type, sort) { mutableStateOf(false) }
+    var error by remember(type, sort) { mutableStateOf("") }
+    val grid = rememberLazyGridState()
+    val nearEnd by remember { derivedStateOf { (grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= grid.layoutInfo.totalItemsCount - 12 } }
+    LaunchedEffect(type, sort, page) {
+        loading = true
+        try {
+            val more = when (SORTS[sort].second) {
+                "fresh" -> KinoPub.fresh(type, page)
+                "hot" -> KinoPub.hot(type, page)
+                else -> KinoPub.popular(type, page)
+            }
+            items.addAll(more.filter { m -> items.none { x -> x.id == m.id } })
+        } catch (e: Exception) { error = e.message.orEmpty() }
+        loading = false
+    }
+    LaunchedEffect(nearEnd, loading) { if (nearEnd && !loading && items.isNotEmpty() && page < 30) page++ }
+    if (!KinoPub.loggedIn) { NeedLogin(); return }
+    Column(Modifier.fillMaxSize().padding(top = 60.dp)) {
+        Row(Modifier.padding(start = 48.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            SORTS.forEachIndexed { i, (name, _) -> Pill(name, i == sort) { sort = i } }
+        }
+        if (error.isNotBlank() && items.isEmpty()) Text("kino.pub не ответил: $error", color = Mute, fontSize = 14.sp, modifier = Modifier.padding(48.dp))
+        PosterGrid(items, grid, onOpen)
+    }
+}
+
+@Composable
+fun PosterGrid(items: List<KpItem>, grid: androidx.compose.foundation.lazy.grid.LazyGridState, onOpen: (KpItem) -> Unit) {
+    LazyVerticalGrid(
+        state = grid,
+        columns = GridCells.Adaptive(110.dp),
+        contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 12.dp, bottom = 40.dp),
+        horizontalArrangement = Arrangement.spacedBy(13.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) { gridItems(items, key = { it.id }) { KpPosterCard(it) { onOpen(it) } } }
+}
+
+@Composable
+fun SearchScreen(onOpen: (KpItem) -> Unit) {
+    var q by remember { mutableStateOf("") }
+    var found by remember { mutableStateOf(emptyList<KpItem>()) }
+    var status by remember { mutableStateOf("") }
+    val field = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    val grid = rememberLazyGridState()
+    LaunchedEffect(q) {
+        if (q.trim().length < 2) { found = emptyList(); status = ""; return@LaunchedEffect }
+        delay(600)
+        status = "Ищу…"
+        try {
+            found = KinoPub.search(q.trim())
+            status = if (found.isEmpty()) "Ничего не нашлось" else ""
+        } catch (e: Exception) { status = "kino.pub не ответил: ${e.message}" }
+    }
+    if (!KinoPub.loggedIn) { NeedLogin(); return }
+    Column(Modifier.fillMaxSize().padding(top = 60.dp)) {
+        BasicTextField(
+            value = q, onValueChange = { q = it }, singleLine = true,
+            textStyle = TextStyle(color = Ink, fontSize = 20.sp), cursorBrush = SolidColor(Accent),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { scope.launch { runCatching { found = KinoPub.search(q.trim()) } } }),
+            decorationBox = { inner ->
+                Box { if (q.isEmpty()) Text("Название фильма или сериала", color = Dim, fontSize = 20.sp); inner() }
+            },
+            modifier = Modifier.padding(horizontal = 48.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Surf)
+                .padding(horizontal = 16.dp, vertical = 12.dp).focusRequester(field),
+        )
+        if (status.isNotBlank()) Text(status, color = Mute, fontSize = 14.sp, modifier = Modifier.padding(start = 48.dp, top = 14.dp))
+        PosterGrid(found, grid, onOpen)
+    }
+    LaunchedEffect(Unit) { runCatching { field.requestFocus() } }
+}
+
+@Composable
+fun NeedLogin() {
+    Box(Modifier.fillMaxSize().padding(top = 60.dp), contentAlignment = Alignment.Center) {
+        Text("Сначала войдите в kino.pub — кнопка «Войти» на главной", color = Mute, fontSize = 15.sp)
+    }
+}
+
+fun toastSoon(ctx: android.content.Context) =
+    Toast.makeText(ctx, "Это пример — войдите в kino.pub, и здесь будут настоящие фильмы", Toast.LENGTH_SHORT).show()
