@@ -200,6 +200,7 @@ fun TopBar(tab: Int, onTab: (Int) -> Unit, onSettings: () -> Unit, solid: Boolea
             TABS.forEachIndexed { i, name ->
                 Surface(
                     onClick = { onTab(i) },
+                    modifier = Modifier.tap { onTab(i) },
                     shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
                     colors = ClickableSurfaceDefaults.colors(
                         containerColor = Color.Transparent, contentColor = if (i == tab) Ink else Mute,
@@ -213,7 +214,7 @@ fun TopBar(tab: Int, onTab: (Int) -> Unit, onSettings: () -> Unit, solid: Boolea
         Text(SimpleDateFormat("HH:mm", Locale("ru")).format(Date(now)), color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Light)
         Surface(
             onClick = onSettings,
-            modifier = Modifier.size(26.dp),
+            modifier = Modifier.size(26.dp).tap(onSettings),
             shape = ClickableSurfaceDefaults.shape(CircleShape),
             colors = ClickableSurfaceDefaults.colors(
                 containerColor = Surf2, contentColor = Mute, focusedContainerColor = Ink, focusedContentColor = Bg),
@@ -301,7 +302,7 @@ fun HeroBlock(h: HeroView, index: Int, count: Int, onHero: (Int) -> Unit) {
 fun HeroButton(text: String, modifier: Modifier, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.tap(onClick),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(7.dp)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Color.White.copy(alpha = .12f), contentColor = Ink,

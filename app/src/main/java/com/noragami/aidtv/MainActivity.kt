@@ -36,6 +36,8 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.key
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.remember
@@ -77,6 +79,9 @@ val Ink = Color(0xFFEBE8E3)
 val Mute = Color(0xFF8F8A83)
 val Accent = Color(0xFFD49A76)
 val Dim = Color(0xFF6B665F)
+
+/** ТВ-кнопки слушают только пульт; на планшете нужно и касание пальцем. */
+fun Modifier.tap(onClick: () -> Unit): Modifier = pointerInput(onClick) { detectTapGestures(onTap = { onClick() }) }
 
 sealed interface Screen {
     data object Settings : Screen
@@ -151,7 +156,7 @@ fun RowTitle(text: String) = Text(text, color = Mute, fontSize = 16.sp)
 fun Tile(onClick: () -> Unit, modifier: Modifier = Modifier, radius: Int = 12, content: @Composable () -> Unit) {
     Surface(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.tap(onClick),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(radius.dp)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Surf, contentColor = Ink, focusedContainerColor = Surf2, focusedContentColor = Ink),

@@ -271,6 +271,7 @@ fun DetailsScreen(item: KpItem, onOpen: (KpItem) -> Unit) {
 fun Pill(text: String, on: Boolean, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
+        modifier = Modifier.tap(onClick),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (on) Surf2 else Color.Transparent, contentColor = if (on) Ink else Mute,
