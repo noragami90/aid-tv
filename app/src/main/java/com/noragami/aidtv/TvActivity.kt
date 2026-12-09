@@ -85,7 +85,9 @@ class TvActivity : ComponentActivity() {
         if (list.isEmpty()) { finish(); return }
         player = ExoPlayer.Builder(this).build()
         player.addListener(object : Player.Listener {
-            override fun onPlayerError(e: PlaybackException) { error = "Канал не отвечает (${e.errorCodeName})"; show() }
+            override fun onPlayerError(e: PlaybackException) { error = if (e.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS)
+                "Канал сейчас не показывает — у провайдера нет потока. Переключите на соседний."
+                else "Канал не отвечает — проверьте интернет или переключите на соседний."; show() }
             override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) error = "" }
         })
         setContent {
@@ -133,8 +135,8 @@ class TvActivity : ComponentActivity() {
                     Text(ch.name, color = Ink, fontSize = 24.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextTile("▲  Пред.") { tune(index - 1) }
-                    TextTile("▼  След.") { tune(index + 1) }
+                    SmallButton("▲  Пред.") { tune(index - 1) }
+                    SmallButton("▼  След.") { tune(index + 1) }
                 }
             }
             if (error.isNotBlank()) Text(error, color = Accent, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
@@ -215,3 +217,10 @@ class TvActivity : ComponentActivity() {
 
 @androidx.compose.runtime.Composable
 private fun <T> remember2(a: Any?, b: Any?, c: Any?, calc: () -> T): T = androidx.compose.runtime.remember(a, b, c) { calc() }
+
+@androidx.compose.runtime.Composable
+private fun SmallButton(text: String, onClick: () -> Unit) {
+    Tile(onClick, radius = 8) {
+        Text(text, color = Ink, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp))
+    }
+}
