@@ -10,7 +10,8 @@ data class TvApp(val pkg: String, val label: String, val banner: Drawable?, val 
 
 object Apps {
     /** Сначала то, что смотрят чаще всего. */
-    private val FIRST = listOf("com.netflix.ninja", "com.google.android.youtube.tv", "com.plexapp.android",
+    private val FIRST = listOf("com.netflix.ninja", "com.netflix.mediaclient", "com.google.android.youtube.tv",
+        "com.google.android.youtube", "com.plexapp.android",
         "com.kinopub", "com.teamsmart.videomanager.tv", "ru.iptvremote.android.iptv")
 
     fun list(context: Context): List<TvApp> {
