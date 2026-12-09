@@ -119,9 +119,26 @@ object TvRemote {
         val i = list.indexOfFirst { norm(it.name).removeSuffix("hd") == n }.takeIf { it >= 0 }
             ?: list.indexOfFirst { norm(it.name).startsWith(n) }.takeIf { it >= 0 }
             ?: list.indexOfFirst { norm(it.name).contains(n) }.takeIf { it >= 0 }
+            ?: byWords(list.map { it.name }, name)
             ?: throw Fail("Канала «$name» нет в плейлисте")
         TvActivity.play(ctx, list, i)
         return "Включаю ${list[i].name}"
+    }
+
+    private val skipWords = setOf("канал", "канала", "каналы", "телеканал", "with", "channel", "the", "hd", "тв", "tv")
+
+    /** По словам с учётом окончаний: «канал с симпсонами», «Cinema Симпсоны» → «CineMan Симпсоны».
+     *  Больше совпавших слов — лучше; при равенстве — короче название. */
+    internal fun byWords(names: List<String>, query: String): Int? {
+        val words = query.lowercase().replace('ё', 'е').split(Regex("""[^\p{L}\p{N}]+"""))
+            .filter { it.length >= 3 && it !in skipWords }
+            .map { it.take(maxOf(3, (it.length * 0.6).toInt())) }
+        if (words.isEmpty()) return null
+        return names.indices
+            .map { i -> i to words.count { w -> names[i].lowercase().replace('ё', 'е').contains(w) } }
+            .filter { it.second > 0 }
+            .maxWithOrNull(compareBy<Pair<Int, Int>> { it.second }.thenByDescending { names[it.first].length })
+            ?.first
     }
 
     // ---------- выключение
