@@ -76,7 +76,7 @@ object AidEvents {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 retryMs = 1000L
                 _link.value = Link.ONLINE
-                sentPlaying = null
+                sentState = null
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -110,18 +110,30 @@ object AidEvents {
 
     /** Когда пришла последняя команда телевизору: оверлей показывает только такие разговоры. */
     @Volatile var lastCommandAt = 0L
-    @Volatile private var sentPlaying: Boolean? = null
+    @Volatile private var sentState: String? = null
+    @Volatile private var wasScreenOn = true
     private val cmdScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
 
     init {
-        // раз в 2 с: сообщаем Аиду, идёт ли на телевизоре кино — тогда его не перебивает звук из динамиков
+        // раз в секунду сообщаем Аиду: идёт ли кино (его звук не должен перебивать Аида)
+        // и включён ли экран (в режиме ожидания связь живёт ещё ~минуту — Аид не должен думать, что телевизор включён)
         cmdScope.launch {
             while (true) {
-                kotlinx.coroutines.delay(2000)
+                kotlinx.coroutines.delay(1000)
+                val screen = runCatching { TvRemote.screenOn() }.getOrDefault(true)
+                if (screen && !wasScreenOn && running && _link.value != Link.ONLINE) {
+                    // проснулись — переподключаемся сразу, не дожидаясь паузы между попытками
+                    retryMs = 1000L
+                    val old = ws
+                    connect()
+                    old?.cancel()
+                }
+                wasScreenOn = screen
                 val s = ws ?: continue
                 if (_link.value != Link.ONLINE) continue
-                val p = runCatching { TvRemote.playing() }.getOrDefault(false)
-                if (p != sentPlaying && s.send(JSONObject().put("tv_state", JSONObject().put("playing", p)).toString())) sentPlaying = p
+                val p = screen && runCatching { TvRemote.playing() }.getOrDefault(false)
+                val st = JSONObject().put("playing", p).put("screen", screen).toString()
+                if (st != sentState && s.send(JSONObject().put("tv_state", JSONObject(st)).toString())) sentState = st
             }
         }
     }

@@ -30,6 +30,10 @@ object TvRemote {
     class Fail(msg: String) : Exception(msg)
 
     /** Играет ли что-то со звуком (наш плеер, Netflix, YouTube…): Аиду — чтобы звук кино не перебивал его ответы. */
+    /** Экран включён (телевизор не в режиме ожидания). */
+    fun screenOn(): Boolean = !::ctx.isInitialized ||
+        (ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive
+
     fun playing(): Boolean = ::ctx.isInitialized &&
         (ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager).isMusicActive
 
