@@ -7,4 +7,5 @@ local.properties
 *.keystore
 *.keystore.password
 *.jks
+*.b64
 *.apk
