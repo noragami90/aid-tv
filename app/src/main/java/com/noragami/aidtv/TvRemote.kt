@@ -40,6 +40,7 @@ object TvRemote {
             "play" -> play(m.optString("query"), m.optInt("season", 0), m.optInt("episode", 0))
             "channel" -> channel(m.optString("name"))
             "key" -> key(m.optString("action"), m.optInt("times", 1).coerceIn(1, 20))
+            "sleep" -> sleep()
             else -> throw Fail("Такой команды Аид ТВ не знает")
         }
     }
@@ -117,6 +118,16 @@ object TvRemote {
             ?: throw Fail("Канала «$name» нет в плейлисте")
         TvActivity.play(ctx, list, i)
         return "Включаю ${list[i].name}"
+    }
+
+    // ---------- выключение
+    private fun sleep(): String {
+        val dpm = ctx.getSystemService(Context.DEVICE_POLICY_SERVICE) as android.app.admin.DevicePolicyManager
+        val admin = android.content.ComponentName(ctx, SleepAdmin::class.java)
+        if (!dpm.isAdminActive(admin)) throw Fail("Выключать телевизор Аид ТВ пока не может: ему не выдано право гасить экран")
+        OwnPlayer.current?.pause()
+        dpm.lockNow()
+        return "Выключаю телевизор"
     }
 
     // ---------- пульт
