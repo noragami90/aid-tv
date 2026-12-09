@@ -88,6 +88,7 @@ sealed interface Screen {
     data object Login : Screen
     data object YtLogin : Screen
     data object NfLogin : Screen
+    data object AppsEdit : Screen
     data class Details(val item: KpItem) : Screen
 }
 
@@ -114,11 +115,12 @@ class MainActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize().background(Bg)) {
                     when (top) {
                         null -> HomeScreen(home, onSettings = { stack += Screen.Settings }, onLogin = { stack += Screen.Login }, onYoutube = { stack += Screen.YtLogin }, onNetflix = { stack += Screen.NfLogin },
-                            onOpen = { stack += Screen.Details(it) })
+                            onEditApps = { stack += Screen.AppsEdit }, onOpen = { stack += Screen.Details(it) })
                         Screen.Settings -> SettingsScreen(onBack = { stack.removeLastOrNull() }, onLogin = { stack += Screen.Login }, onYoutube = { stack += Screen.YtLogin }, onNetflix = { stack += Screen.NfLogin })
                         Screen.Login -> LoginScreen(onDone = { stack.clear() })
                         Screen.YtLogin -> YtLoginScreen(onDone = { stack.clear() })
                         Screen.NfLogin -> NetflixLoginScreen(onDone = { stack.clear() })
+                        Screen.AppsEdit -> AppsEditScreen()
                         is Screen.Details -> key(top.item.id, stack.size) { DetailsScreen(top.item) { stack += Screen.Details(it) } }
                     }
                 }
