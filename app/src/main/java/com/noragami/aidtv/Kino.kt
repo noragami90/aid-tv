@@ -1,5 +1,7 @@
 package com.noragami.aidtv
 
+import androidx.compose.foundation.lazy.rememberLazyListState
+
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -247,7 +249,12 @@ fun DetailsScreen(item: KpItem, onOpen: (KpItem) -> Unit) {
             val d = details
             if (d != null && it.isSerial && d.videos.isNotEmpty()) {
                 item {
-                    LazyRow(contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 26.dp, bottom = 4.dp),
+                    val pills = rememberLazyListState()
+                    LaunchedEffect(item.id, d.seasons.size) {
+                        val i = d.seasons.indexOf(season)
+                        if (i > 0) pills.scrollToItem(maxOf(0, i - 2))
+                    }
+                    LazyRow(state = pills, contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 26.dp, bottom = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         items(d.seasons) { s -> Pill("Сезон $s", s == season) { season = s } }
                     }

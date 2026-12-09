@@ -36,6 +36,16 @@ class PlayerActivity : ComponentActivity() {
     private var index = 0
     private var ticker: Job? = null
 
+    private fun hideBars() = WindowInsetsControllerCompat(window, window.decorView).run {
+        hide(WindowInsetsCompat.Type.systemBars())
+        systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideBars()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -68,6 +78,7 @@ class PlayerActivity : ComponentActivity() {
             keepScreenOn = true
         }
         setContentView(view)
+        hideBars()
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED) {
