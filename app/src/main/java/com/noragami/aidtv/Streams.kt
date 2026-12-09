@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -309,6 +310,9 @@ fun ConnectCard(title: String, hint: String, onClick: () -> Unit) {
 /** Пульт на странице входа: экран Аид ТВ перехватывает стрелки и OK и передаёт их странице. */
 object WebRemote {
     var web: android.webkit.WebView? = null
+    /** Стрелка вверх с самого верха страницы — уходим на кнопки Аид ТВ («Готово»). */
+    var onTop: (() -> Unit)? = null
+    var paused = false
     private val KEYS = setOf(android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN,
         android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
         android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER)
@@ -316,10 +320,17 @@ object WebRemote {
     fun handle(e: android.view.KeyEvent): Boolean {
         val w = web ?: return false
         if (e.keyCode !in KEYS) return false
+        if (paused) {
+            if (e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN && e.action == android.view.KeyEvent.ACTION_DOWN) { paused = false; w.requestFocus() ; return true }
+            return false
+        }
         if (e.action != android.view.KeyEvent.ACTION_DOWN) return true
         when (e.keyCode) {
             android.view.KeyEvent.KEYCODE_DPAD_DOWN, android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> w.evaluateJavascript("window.aidMove && aidMove(1)", null)
-            android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_LEFT -> w.evaluateJavascript("window.aidMove && aidMove(-1)", null)
+            android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_LEFT -> w.evaluateJavascript("window.aidMove && aidMove(-1)") { r ->
+                val top = onTop
+                if (r?.contains("top") == true && top != null) { paused = true; top() }
+            }
             else -> w.evaluateJavascript("window.aidPress && aidPress()") { r ->
                 val kind = r.orEmpty().trim('"')
                 if (kind.startsWith("input")) askText(w, kind.removePrefix("input:"))
@@ -368,6 +379,7 @@ private const val REMOTE_JS = """
   window.aidMove = function(d){
     var l = list(); if (!l.length) return;
     var cur = document.querySelector('.aid-f'); if (cur) { cur.classList.remove('aid-f'); i = l.indexOf(cur); }
+    if (d < 0 && i <= 0) { i = -1; return 'top'; }
     i = Math.max(0, Math.min(l.length - 1, i + d));
     var e = l[i]; e.classList.add('aid-f'); e.scrollIntoView({block:'center'});
     if (e.tagName !== 'INPUT') e.focus();
@@ -391,15 +403,19 @@ private const val REMOTE_JS = """
 @android.annotation.SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun NetflixLoginScreen(onDone: () -> Unit) {
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { WebRemote.web = null } }
     var inside by remember { mutableStateOf(false) }   // дошли до /browse — вход выполнен
+    val doneFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.DisposableEffect(inside) {
+        WebRemote.onTop = if (inside) ({ runCatching { doneFocus.requestFocus() } ; Unit }) else null
+        onDispose { WebRemote.web = null; WebRemote.onTop = null; WebRemote.paused = false }
+    }
     Column(Modifier.fillMaxSize().background(Bg)) {
         androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text(if (inside) "Выберите свой профиль, затем нажмите «Готово»."
+            Text(if (inside) "Выберите свой профиль, затем стрелкой вверх перейдите на «Готово»."
                  else "Войдите в Netflix — Аид ТВ покажет подборку для вас и «Продолжить просмотр». Пароль вводится на сайте Netflix и в Аид ТВ не сохраняется.",
                 color = Mute, fontSize = 12.sp, modifier = Modifier.weight(1f))
-            if (inside) TextTile("Готово") { Netflix.markLoggedIn(); onDone() }
+            if (inside) Box(Modifier.focusRequester(doneFocus)) { TextTile("Готово") { Netflix.markLoggedIn(); onDone() } }
         }
         androidx.compose.ui.viewinterop.AndroidView({ c ->
             android.webkit.WebView(c).apply {
