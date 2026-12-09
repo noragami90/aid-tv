@@ -218,9 +218,27 @@ fun DetailsScreen(item: KpItem, onOpen: (KpItem) -> Unit) {
                     Row(Modifier.padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         (itemMeta(it) + it.countries.take(1)).forEach { m -> Text(m, color = Mute, fontSize = 12.sp) }
                     }
-                    Text(it.plot, color = Color(0xFFCFCAC3), fontSize = 12.5.sp, lineHeight = 18.sp, maxLines = 4,
+                    Text(it.plot, color = Color(0xFFCFCAC3), fontSize = 12.5.sp, lineHeight = 18.sp, maxLines = 8,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 11.dp))
                     val d = details
+                    val voices = d?.videos?.firstOrNull()?.audios.orEmpty()
+                        .map { a -> a.substringBefore(" · ") }.filter { a -> !a.startsWith("Дорожка") }.distinct()
+                    Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        listOf(
+                            "Рейтинг" to listOfNotNull(it.imdb.takeIf { r -> r > 0 }?.let { r -> "IMDb " + "%.1f".format(r) },
+                                it.kp.takeIf { r -> r > 0 }?.let { r -> "Кинопоиск " + "%.1f".format(r) }).joinToString("  ·  "),
+                            "Жанр" to it.genres.joinToString(", "),
+                            "Страна" to it.countries.joinToString(", "),
+                            "Режиссёр" to it.director,
+                            "В ролях" to it.cast,
+                            "Озвучки" to voices.joinToString(", "),
+                        ).filter { (_, v) -> v.isNotBlank() }.forEach { (k, v) ->
+                            Row {
+                                Text(k, color = Dim, fontSize = 11.5.sp, modifier = Modifier.width(78.dp))
+                                Text(v, color = Mute, fontSize = 11.5.sp, lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
                     Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         when {
                             d == null && error.isBlank() -> Text("Загружаю…", color = Mute, fontSize = 13.sp)

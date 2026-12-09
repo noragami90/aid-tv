@@ -138,7 +138,7 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
     val heroes: List<HeroView> = when {
         r != null && r.hot.isNotEmpty() -> r.hot.take(6).map { k ->
             HeroView("kino.pub · горячее", k.title, itemMeta(k), k.plot, Accent, k.wide.ifBlank { k.poster },
-                listOf("▶  Смотреть" to { onOpen(k) }))
+                listOf("▶  Смотреть" to { scope.launch { playNow(ctx, k) }; Unit }, "Подробнее" to { onOpen(k) }))
         }
         KinoPub.loggedIn && error.isNotBlank() -> listOf(HeroView("kino.pub", "Не удалось загрузить", emptyList(),
             "kino.pub не ответил: $error", Color(0xFF6A3A4A), "", listOf("Повторить" to { scope.launch { KinoStore.load(force = true) }; Unit })))
@@ -472,5 +472,17 @@ fun AidCard(modifier: Modifier) {
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             }
         }
+    }
+}
+
+/** «Смотреть» с баннера: сразу в плеер — с того места, где остановились (или с первой серии). */
+suspend fun playNow(ctx: android.content.Context, k: KpItem) {
+    try {
+        val d = KinoPub.details(k.id)
+        if (d.videos.isEmpty()) { android.widget.Toast.makeText(ctx, "Видео пока нет", android.widget.Toast.LENGTH_SHORT).show(); return }
+        val r = d.resume ?: d.videos.first()
+        PlayerActivity.play(ctx, d.item, d.videos, d.videos.indexOf(r))
+    } catch (e: Exception) {
+        android.widget.Toast.makeText(ctx, "kino.pub: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
     }
 }
