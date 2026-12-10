@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.util.Log
 import android.view.KeyEvent
 import android.view.WindowManager
 import android.widget.Toast
@@ -24,6 +25,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.Job
@@ -114,14 +116,25 @@ class PlayerActivity : ComponentActivity() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                // Plex: исходный файл не играет (звук DTS, редкий кодек) — просим сервер перекодировать
-                if (plex && quality + 1 < files.size) {
-                    quality++
-                    Toast.makeText(this@PlayerActivity, "Телевизор не тянет этот файл — включаю ${files[quality].label}", Toast.LENGTH_LONG).show()
-                    load(player.currentPosition.coerceAtLeast(0))
-                    return
-                }
+                // Plex: исходный файл не играет (редкий кодек) — просим сервер перекодировать
+                if (plexFallback("Телевизор не тянет этот файл")) return
                 Toast.makeText(this@PlayerActivity, "Не удалось воспроизвести: ${error.errorCodeName}", Toast.LENGTH_LONG).show()
+            }
+        })
+        // Plex: звук TrueHD/DTS/Atmos ExoPlayer молча выключает и играет без звука — ловим это сами
+        player.addListener(object : Player.Listener {
+            override fun onTracksChanged(tracks: Tracks) {
+                if (!plex) return
+                val audio = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+                if (audio.isEmpty()) return
+                Log.i(TAG, "звук: " + audio.joinToString { g ->
+                    (0 until g.length).joinToString { i -> g.getTrackFormat(i).let { f -> "${f.language}/${f.sampleMimeType}" } + if (g.isTrackSupported(i)) "" else " ✗" }
+                })
+                val ru = audio.filter { g -> (0 until g.length).any { g.getTrackFormat(it).language?.startsWith("ru") == true } }
+                when {
+                    audio.none { it.isSupported } -> plexFallback("Телевизор не играет звук этого файла")
+                    ru.isNotEmpty() && ru.none { it.isSupported } -> plexFallback("Телевизор не играет русскую дорожку")
+                }
             }
         })
         val start = intent.getIntExtra("start", -1)
@@ -143,6 +156,16 @@ class PlayerActivity : ComponentActivity() {
                 finish()
             }
         }
+    }
+
+    /** Plex: переходим на следующий вариант (перекодирование сервером). false — вариантов больше нет. */
+    private fun plexFallback(why: String): Boolean {
+        if (!plex || quality + 1 >= files.size) return false
+        quality++
+        Log.i(TAG, "$why — ${files[quality].label}")
+        Toast.makeText(this, "$why — включаю ${files[quality].label}", Toast.LENGTH_LONG).show()
+        load(player.currentPosition.coerceAtLeast(0))
+        return true
     }
 
     /** Запускает текущее качество с позиции [posMs]. */
@@ -263,6 +286,8 @@ class PlayerActivity : ComponentActivity() {
     object Pending { var videos: List<KpVideo> = emptyList() }
 
     companion object {
+        private const val TAG = "AidPlayer"
+
         fun play(context: Context, item: KpItem, videos: List<KpVideo>, index: Int, start: Int = -1) {
             Pending.videos = videos
             context.startActivity(Intent(context, PlayerActivity::class.java)

@@ -165,10 +165,13 @@ object Plex {
     private fun url(path: String, p: Array<out Pair<String, Any?>>) = "$base$path".toHttpUrl().newBuilder()
         .apply { p.forEach { (k, v) -> if (v != null) addQueryParameter(k, v.toString()) } }.build()
 
-    private fun raw(path: String, vararg p: Pair<String, Any?>): String {
+    private fun raw(path: String, vararg p: Pair<String, Any?>): String = request("GET", path, *p)
+
+    private fun request(method: String, path: String, vararg p: Pair<String, Any?>): String {
         if (!loggedIn) throw PxError("not_logged_in")
         if (base.isBlank() && !reconnect()) throw PxError("Сервер Plex не отвечает")
-        fun once(): String = http.newCall(Request.Builder().url(url(path, p)).plex(serverToken).get().build()).execute().use { r ->
+        fun once(): String = http.newCall(Request.Builder().url(url(path, p)).plex(serverToken)
+            .method(method, if (method == "GET") null else ByteArray(0).toRequestBody()).build()).execute().use { r ->
             if (r.code == 401) throw PxError("unauthorized")
             if (!r.isSuccessful) throw PxError("HTTP ${r.code}")
             r.body?.string().orEmpty()
@@ -297,6 +300,12 @@ object Plex {
             .filter { (_, res, _) -> h == 0 || res.substringAfter('x').toInt() <= maxOf(h, 480) }
             .forEach { (label, res, kbps) -> files += KpFile("$label · через сервер", res.substringAfter('x').toInt(), transcode(v.id, res, kbps)) }
         val streams = part.optJSONArray("Stream") ?: JSONArray()
+        // при перекодировании сервер берёт выбранную в Plex дорожку — просим русскую, если она есть
+        val audios = (0 until streams.length()).mapNotNull { streams.optJSONObject(it) }.filter { it.optInt("streamType") == 2 }
+        val ru = audios.firstOrNull { it.optString("languageCode").startsWith("ru") || it.optString("language").startsWith("Рус") }
+        if (ru != null && !ru.optBoolean("selected")) runCatching {
+            request("PUT", "/library/parts/${part.optInt("id")}", "audioStreamID" to ru.optInt("id"), "allParts" to 1)
+        }.onFailure { Log.w(TAG, "audioStreamID: ${it.message}") }
         val subs = (0 until streams.length()).mapNotNull { streams.optJSONObject(it) }
             .filter { it.optInt("streamType") == 3 && it.optString("key").isNotBlank() && it.optString("codec") == "srt" }
             .map { s ->
