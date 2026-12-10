@@ -31,13 +31,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Плеер kino.pub: HLS со всеми озвучками и субтитрами (кнопки выбора — в панели плеера),
- * продолжение с места, отметка прогресса на kino.pub, следующая серия сама.
+ * Плеер kino.pub и Plex: HLS со всеми озвучками и субтитрами (кнопки выбора — в панели плеера),
+ * продолжение с места, отметка прогресса на kino.pub / сервере Plex, следующая серия сама.
+ * Plex: сначала исходный файл; если телевизор его не тянет — перекодирование на сервере.
  */
 class PlayerActivity : ComponentActivity() {
     private lateinit var player: ExoPlayer
     private lateinit var view: PlayerView
     private var itemId = 0
+    private var plex = false
     private var title = ""
     private var videos: List<KpVideo> = emptyList()
     private var index = 0
@@ -66,7 +68,9 @@ class PlayerActivity : ComponentActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
         KinoPub.init(this)
+        Plex.init(this)
         itemId = intent.getIntExtra("item", 0)
+        plex = intent.getBooleanExtra("plex", false)
         title = intent.getStringExtra("title").orEmpty()
         videos = Pending.videos
         index = intent.getIntExtra("index", 0).coerceIn(0, (videos.size - 1).coerceAtLeast(0))
@@ -110,6 +114,13 @@ class PlayerActivity : ComponentActivity() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                // Plex: исходный файл не играет (звук DTS, редкий кодек) — просим сервер перекодировать
+                if (plex && quality + 1 < files.size) {
+                    quality++
+                    Toast.makeText(this@PlayerActivity, "Телевизор не тянет этот файл — включаю ${files[quality].label}", Toast.LENGTH_LONG).show()
+                    load(player.currentPosition.coerceAtLeast(0))
+                    return
+                }
                 Toast.makeText(this@PlayerActivity, "Не удалось воспроизвести: ${error.errorCodeName}", Toast.LENGTH_LONG).show()
             }
         })
@@ -122,13 +133,13 @@ class PlayerActivity : ComponentActivity() {
         val v = videos[i]
         lifecycleScope.launch {
             try {
-                val (f, s) = KinoPub.stream(v.id)
+                val (f, s) = if (plex) Plex.stream(v) else KinoPub.stream(v.id)
                 files = f; subs = s
                 quality = quality.coerceIn(0, files.size - 1)
                 load(startSec * 1000L)
                 startTicker()
             } catch (e: Exception) {
-                Toast.makeText(this@PlayerActivity, "kino.pub: ${e.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@PlayerActivity, "${if (plex) "Plex" else "kino.pub"}: ${e.message}", Toast.LENGTH_LONG).show()
                 finish()
             }
         }
@@ -207,11 +218,16 @@ class PlayerActivity : ComponentActivity() {
         ticker = lifecycleScope.launch { while (true) { delay(30_000); if (player.isPlaying) mark() } }
     }
 
-    private fun mark(done: Boolean = false) {
+    @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
+    private fun mark(done: Boolean = false, state: String = "playing") {
         val v = videos.getOrNull(index) ?: return
         val sec = if (done) v.duration.coerceAtLeast((player.duration / 1000).toInt()) else (player.currentPosition / 1000).toInt()
         if (sec <= 0) return
-        lifecycleScope.launch { KinoPub.markTime(itemId, v, sec) }
+        if (plex) {
+            val pv = if (v.duration > 0) v else v.copy(duration = (player.duration / 1000).toInt().coerceAtLeast(0))
+            // onStop: lifecycleScope вот-вот отменится — отправляем в фоне приложения
+            kotlinx.coroutines.GlobalScope.launch { Plex.markTime(pv, sec, done, state) }
+        } else lifecycleScope.launch { KinoPub.markTime(itemId, v, sec) }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -233,7 +249,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        if (::player.isInitialized) { mark(); player.pause(); if (OwnPlayer.current === player) OwnPlayer.current = null }
+        if (::player.isInitialized) { mark(state = "stopped"); player.pause(); if (OwnPlayer.current === player) OwnPlayer.current = null }
         super.onStop()
     }
 
@@ -251,7 +267,7 @@ class PlayerActivity : ComponentActivity() {
             Pending.videos = videos
             context.startActivity(Intent(context, PlayerActivity::class.java)
                 .apply { if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-                .putExtra("item", item.id).putExtra("title", item.title)
+                .putExtra("item", item.id).putExtra("title", item.title).putExtra("plex", item.isPlex)
                 .putExtra("index", index).putExtra("start", start))
         }
     }

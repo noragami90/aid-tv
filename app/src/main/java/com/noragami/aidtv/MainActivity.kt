@@ -86,6 +86,7 @@ fun Modifier.tap(onClick: () -> Unit): Modifier = pointerInput(onClick) { detect
 sealed interface Screen {
     data object Settings : Screen
     data object Login : Screen
+    data object PlexLogin : Screen
     data object YtLogin : Screen
     data object NfLogin : Screen
     data object AppsEdit : Screen
@@ -106,6 +107,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         AidOverlayService.start(this)
         KinoPub.init(this)
+        Plex.init(this)
         Iptv.init(this)
         YouTube.init(this)
         Netflix.init(this)
@@ -125,13 +127,15 @@ class MainActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize().background(Bg)) {
                     when (top) {
                         null -> HomeScreen(home, onSettings = { stack += Screen.Settings }, onLogin = { stack += Screen.Login }, onYoutube = { stack += Screen.YtLogin }, onNetflix = { stack += Screen.NfLogin },
-                            onEditApps = { stack += Screen.AppsEdit }, onOpen = { stack += Screen.Details(it) })
-                        Screen.Settings -> SettingsScreen(onBack = { stack.removeLastOrNull() }, onLogin = { stack += Screen.Login }, onYoutube = { stack += Screen.YtLogin }, onNetflix = { stack += Screen.NfLogin })
+                            onPlex = { stack += Screen.PlexLogin }, onEditApps = { stack += Screen.AppsEdit }, onOpen = { stack += Screen.Details(it) })
+                        Screen.Settings -> SettingsScreen(onBack = { stack.removeLastOrNull() }, onLogin = { stack += Screen.Login }, onYoutube = { stack += Screen.YtLogin }, onNetflix = { stack += Screen.NfLogin },
+                            onPlex = { stack += Screen.PlexLogin })
                         Screen.Login -> LoginScreen(onDone = { stack.clear() })
+                        Screen.PlexLogin -> PlexLoginScreen(onDone = { stack.clear() })
                         Screen.YtLogin -> YtLoginScreen(onDone = { stack.clear() })
                         Screen.NfLogin -> NetflixLoginScreen(onDone = { stack.clear() })
                         Screen.AppsEdit -> AppsEditScreen()
-                        is Screen.Details -> key(top.item.id, stack.size) { DetailsScreen(top.item) { stack += Screen.Details(it) } }
+                        is Screen.Details -> key(top.item.key, stack.size) { DetailsScreen(top.item) { stack += Screen.Details(it) } }
                     }
                 }
                 BackHandler(enabled = top != null) { stack.removeLastOrNull() }
@@ -202,7 +206,7 @@ fun openTvSettings(ctx: android.content.Context, action: String = Settings.ACTIO
 }
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onLogin: () -> Unit, onYoutube: () -> Unit, onNetflix: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onLogin: () -> Unit, onYoutube: () -> Unit, onNetflix: () -> Unit, onPlex: () -> Unit) {
     val ctx = LocalContext.current
     val prefs = remember { Prefs(ctx) }
     var host by remember { mutableStateOf(prefs.host) }
@@ -258,6 +262,7 @@ fun SettingsScreen(onBack: () -> Unit, onLogin: () -> Unit, onYoutube: () -> Uni
             if (inKp) TextTile("Выйти") { KinoPub.logout(); KinoStore.rows.value = null; inKp = false }
             else TextTile("Войти", onLogin)
         }
+        PlexSettings(onPlex)
         Panel(Modifier.fillMaxWidth()) {
             Label("YouTube")
             var inYt by remember { mutableStateOf(YouTube.loggedIn) }

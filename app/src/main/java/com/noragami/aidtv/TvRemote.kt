@@ -24,7 +24,7 @@ object TvRemote {
     fun init(c: Context) {
         if (::ctx.isInitialized) return
         ctx = c.applicationContext
-        KinoPub.init(ctx); Iptv.init(ctx); Netflix.init(ctx)
+        KinoPub.init(ctx); Plex.init(ctx); Iptv.init(ctx); Netflix.init(ctx)
     }
 
     class Fail(msg: String) : Exception(msg)
@@ -85,15 +85,16 @@ object TvRemote {
         catch (_: Exception) { start(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(q))).setPackage(pkg)) }
     }
 
-    // ---------- kino.pub
+    // ---------- kino.pub и Plex
     private suspend fun play(query: String, season: Int, episode: Int): String {
         if (query.isBlank()) throw Fail("Не сказали, что включить")
-        if (!KinoPub.loggedIn) throw Fail("На телевизоре не выполнен вход в kino.pub")
-        val found = KinoPub.search(query)
-        if (found.isEmpty()) throw Fail("В kino.pub не нашёл «$query»")
+        if (!KinoPub.loggedIn && !Plex.loggedIn) throw Fail("На телевизоре не выполнен вход ни в kino.pub, ни в Plex")
+        val found = try { searchAll(query) } catch (e: Exception) { throw Fail("Поиск не удался: ${e.message}") }
+        if (found.isEmpty()) throw Fail("Не нашёл «$query» ни в ${listOfNotNull("Plex".takeIf { Plex.loggedIn }, "kino.pub".takeIf { KinoPub.loggedIn }).joinToString(", ни в ")}")
         val n = norm(query)
-        val k = found.firstOrNull { norm(it.title) == n || norm(it.original) == n } ?: found.first()
-        val d = KinoPub.details(k.id)
+        // точное название: своя медиатека Plex первой (в searchAll она и так впереди), потом kino.pub
+        val k = found.firstOrNull { norm(it.title) == n || norm(it.original) == n } ?: found.firstOrNull { !it.isPlex } ?: found.first()
+        val d = detailsOf(k)
         if (d.videos.isEmpty()) throw Fail("У «${k.title}» пока нет видео")
         val v = when {
             episode > 0 -> d.videos.firstOrNull { it.season == season.coerceAtLeast(1) && it.number == episode }

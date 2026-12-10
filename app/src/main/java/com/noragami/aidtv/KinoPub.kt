@@ -32,9 +32,16 @@ data class KpItem(
     val newEpisodes: Int = 0,   // «Продолжить»: новых серий
     val cast: String = "",      // актёры через запятую
     val director: String = "",
+    val source: String = "",    // "" — kino.pub, "plex" — Plex
+    val score: Double = 0.0,    // Plex: оценка зрителей (TMDB, Rotten Tomatoes), если не IMDb
+    val note: String = "",      // подпись в «Продолжить»: «Plex · С2 Э6»
+    val added: Long = 0,        // Plex: когда добавлено в библиотеку (unix)
 ) {
     val isSerial get() = type.contains("serial") || type == "tvshow"
-    val rating get() = if (kp > 0) kp else imdb
+    val isPlex get() = source == Plex.SOURCE
+    /** Уникальный ключ для списков: id kino.pub и Plex могут совпасть. */
+    val key get() = source + id
+    val rating get() = if (kp > 0) kp else if (imdb > 0) imdb else score
 }
 
 /** Серия или фильм — то, что проигрывается. */

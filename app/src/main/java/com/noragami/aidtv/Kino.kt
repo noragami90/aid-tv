@@ -28,6 +28,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -125,6 +126,7 @@ fun KpWideCard(it: KpItem, onClick: () -> Unit) {
             ) {
                 Text(it.title, color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val sub = when {
+                    it.note.isNotBlank() -> it.note
                     it.newEpisodes > 0 -> "Новых серий: ${it.newEpisodes}"
                     it.isSerial -> "Сериал"
                     else -> "Фильм"
@@ -185,22 +187,22 @@ fun LoginScreen(onDone: () -> Unit) {
 @Composable
 fun DetailsScreen(item: KpItem, onOpen: (KpItem) -> Unit) {
     val ctx = LocalContext.current
-    var details by remember(item.id) { mutableStateOf<KpDetails?>(null) }
-    var similar by remember(item.id) { mutableStateOf(emptyList<KpItem>()) }
-    var error by remember(item.id) { mutableStateOf("") }
-    var season by remember(item.id) { mutableIntStateOf(-1) }
+    var details by remember(item.key) { mutableStateOf<KpDetails?>(null) }
+    var similar by remember(item.key) { mutableStateOf(emptyList<KpItem>()) }
+    var error by remember(item.key) { mutableStateOf("") }
+    var season by remember(item.key) { mutableIntStateOf(-1) }
     var reload by remember { mutableIntStateOf(0) }
     val first = remember { FocusRequester() }
-    LaunchedEffect(item.id, reload) {
+    LaunchedEffect(item.key, reload) {
         try {
-            val d = KinoPub.details(item.id)
+            val d = detailsOf(item)
             details = d
             if (season < 0) season = d.resume?.season ?: d.seasons.firstOrNull() ?: 0
-            similar = runCatching { KinoPub.similar(item.id) }.getOrDefault(emptyList())
+            similar = runCatching { similarOf(item) }.getOrDefault(emptyList())
         } catch (e: Exception) { error = e.message.orEmpty() }
     }
     // вернулись из плеера — обновить «где остановились»
-    androidx.lifecycle.compose.LifecycleResumeEffect(item.id) { reload++; onPauseOrDispose { } }
+    androidx.lifecycle.compose.LifecycleResumeEffect(item.key) { reload++; onPauseOrDispose { } }
     val it = details?.item ?: item
     Box(Modifier.fillMaxSize().background(Bg)) {
         Box(Modifier.fillMaxWidth().fillMaxHeight(.78f)) {
@@ -211,7 +213,7 @@ fun DetailsScreen(item: KpItem, onOpen: (KpItem) -> Unit) {
         LazyColumn(contentPadding = PaddingValues(top = 56.dp, bottom = 40.dp)) {
             item {
                 Column(Modifier.padding(start = 48.dp, end = 48.dp).width(520.dp)) {
-                    Text((if (it.isSerial) "kino.pub · сериал" else "kino.pub · фильм").uppercase(), color = Accent, fontSize = 10.sp, letterSpacing = 1.4.sp)
+                    Text((sourceName(it) + if (it.isSerial) " · сериал" else " · фильм").uppercase(), color = Accent, fontSize = 10.sp, letterSpacing = 1.4.sp)
                     Text(it.title, color = Ink, fontSize = 36.sp, lineHeight = 39.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                     if (it.original.isNotBlank()) Text(it.original, color = Mute, fontSize = 14.sp, maxLines = 1)
@@ -226,7 +228,8 @@ fun DetailsScreen(item: KpItem, onOpen: (KpItem) -> Unit) {
                     Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         listOf(
                             "Рейтинг" to listOfNotNull(it.imdb.takeIf { r -> r > 0 }?.let { r -> "IMDb " + "%.1f".format(r) },
-                                it.kp.takeIf { r -> r > 0 }?.let { r -> "Кинопоиск " + "%.1f".format(r) }).joinToString("  ·  "),
+                                it.kp.takeIf { r -> r > 0 }?.let { r -> "Кинопоиск " + "%.1f".format(r) },
+                                it.score.takeIf { r -> r > 0 }?.let { r -> "Зрители " + "%.1f".format(r) }).joinToString("  ·  "),
                             "Жанр" to it.genres.joinToString(", "),
                             "Страна" to it.countries.joinToString(", "),
                             "Режиссёр" to it.director,
@@ -285,7 +288,7 @@ fun DetailsScreen(item: KpItem, onOpen: (KpItem) -> Unit) {
                 }
             }
             if (similar.isNotEmpty()) item {
-                Shelf("Похожие") { items(similar, key = { s -> s.id }) { s -> KpPosterCard(s) { onOpen(s) } } }
+                Shelf("Похожие") { items(similar, key = { s -> s.key }) { s -> KpPosterCard(s) { onOpen(s) } } }
             }
         }
     }
@@ -335,47 +338,73 @@ private fun kindsFor(type: String) = if (type == "movie")
     listOf("Фильмы" to "movie", "Документальные" to "documovie", "4K" to "4k", "3D" to "3d", "Концерты" to "concert")
 else listOf("Сериалы" to "serial", "ТВ-шоу" to "tvshow", "Документальные" to "docuserial")
 
+/** Сортировки библиотеки Plex. */
+private val PLEX_SORTS = listOf(
+    "Новые" to "addedAt:desc", "Рейтинг" to "audienceRating:desc", "По году" to "year:desc", "По названию" to "titleSort",
+)
+
 @Composable
 fun CatalogScreen(type: String, onOpen: (KpItem) -> Unit) {
-    val kinds = remember(type) { kindsFor(type) }
+    // kino.pub (если вошли) и библиотеки Plex этого типа — подразделами одной вкладки
+    val pxSections by PlexStore.sections.collectAsState()
+    LaunchedEffect(Unit) { PlexStore.load() }
+    val kinds = remember(type, pxSections) {
+        val px = pxSections.filter { it.type == (if (type == "movie") "movie" else "show") }
+        (if (KinoPub.loggedIn) kindsFor(type) else emptyList()) +
+            px.map { (if (px.size == 1) "Plex" else "Plex · ${it.title}") to "plex:${it.key}" }
+    }
     var kind by remember(type) { mutableIntStateOf(0) }
     var sort by remember(type) { mutableIntStateOf(0) }
     var genre by remember(type) { mutableStateOf<Int?>(null) }
-    val t = kinds[kind].second
+    val t = kinds.getOrNull(kind)?.second.orEmpty()
+    val plex = t.startsWith("plex:")
+    val section = t.removePrefix("plex:")
+    val sorts = if (plex) PLEX_SORTS else SORTS
     val genres by androidx.compose.runtime.produceState(emptyList<Pair<Int, String>>(), t) {
-        value = runCatching { KinoPub.genres(t) }.getOrDefault(emptyList())
+        value = if (t.isBlank()) emptyList()
+            else runCatching { if (plex) Plex.genres(section) else KinoPub.genres(t) }.getOrDefault(emptyList())
     }
     val items = remember(t, sort, genre) { mutableStateListOf<KpItem>() }
     var page by remember(t, sort, genre) { mutableIntStateOf(1) }
     var loading by remember(t, sort, genre) { mutableStateOf(false) }
+    var end by remember(t, sort, genre) { mutableStateOf(false) }
     var error by remember(t, sort, genre) { mutableStateOf("") }
     val grid = rememberLazyGridState()
     val nearEnd by remember { derivedStateOf { (grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= grid.layoutInfo.totalItemsCount - 12 } }
     LaunchedEffect(t, sort, genre, page) {
+        if (t.isBlank()) return@LaunchedEffect
         loading = true
         try {
-            val s = SORTS[sort].second
+            val s = sorts[sort.coerceIn(0, sorts.size - 1)].second
             // «популярные/новые/горячие» без жанра — свои подборки kino.pub; остальное — общий каталог
             val more = when {
+                plex -> Plex.library(section, s, genre, page)
                 genre == null && s == "fresh" -> KinoPub.fresh(t, page)
                 genre == null && s == "hot" -> KinoPub.hot(t, page)
                 genre == null && s == "popular" -> KinoPub.popular(t, page)
                 else -> KinoPub.items(t, when (s) { "fresh" -> "created-"; "hot" -> "watchers-"; "popular" -> "views-"; else -> s }, genre, page)
             }
             items.addAll(more.filter { m -> items.none { x -> x.id == m.id } })
+            if (more.isEmpty()) end = true
             if (more.isEmpty() && page == 1) error = "Ничего нет"
         } catch (e: Exception) { error = e.message.orEmpty() }
         loading = false
     }
-    LaunchedEffect(nearEnd, loading) { if (nearEnd && !loading && items.isNotEmpty() && page < 30) page++ }
-    if (!KinoPub.loggedIn) { NeedLogin(); return }
+    LaunchedEffect(nearEnd, loading) { if (nearEnd && !loading && !end && items.isNotEmpty() && page < 30) page++ }
+    if (kinds.isEmpty()) {
+        if (Plex.loggedIn) Text("Загружаю библиотеки Plex…", color = Mute, fontSize = 14.sp, modifier = Modifier.padding(start = 48.dp, top = 80.dp))
+        else NeedLogin()
+        return
+    }
     Column(Modifier.fillMaxSize().padding(top = 60.dp)) {
         androidx.compose.foundation.lazy.LazyRow(
             contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            kinds.forEachIndexed { i, (name, _) -> item { Pill(name, i == kind) { kind = i; genre = null } } }
+            kinds.forEachIndexed { i, (name, k) -> item {
+                Pill(name, i == kind) { if (k.startsWith("plex:") != plex) sort = 0; kind = i; genre = null }
+            } }
             item { Spacer(Modifier.width(20.dp)) }
-            SORTS.forEachIndexed { i, (name, _) -> item { Pill(name, i == sort) { sort = i } } }
+            sorts.forEachIndexed { i, (name, _) -> item { Pill(name, i == sort) { sort = i } } }
         }
         if (genres.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(
             Modifier.padding(top = 4.dp, bottom = 6.dp),
@@ -384,7 +413,7 @@ fun CatalogScreen(type: String, onOpen: (KpItem) -> Unit) {
             item { Pill("Все жанры", genre == null) { genre = null } }
             for ((id, name) in genres) item(key = id) { Pill(name, genre == id) { genre = id } }
         }
-        if (error.isNotBlank() && items.isEmpty()) Text(if (error == "Ничего нет") error else "kino.pub не ответил: $error",
+        if (error.isNotBlank() && items.isEmpty()) Text(if (error == "Ничего нет") error else "${if (plex) "Plex" else "kino.pub"} не ответил: $error",
             color = Mute, fontSize = 14.sp, modifier = Modifier.padding(48.dp))
         PosterGrid(items, grid, onOpen)
     }
@@ -398,7 +427,7 @@ fun PosterGrid(items: List<KpItem>, grid: androidx.compose.foundation.lazy.grid.
         contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 12.dp, bottom = 40.dp),
         horizontalArrangement = Arrangement.spacedBy(13.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) { gridItems(items, key = { it.id }) { KpPosterCard(it) { onOpen(it) } } }
+    ) { gridItems(items, key = { it.key }) { KpPosterCard(it) { onOpen(it) } } }
 }
 
 @Composable
@@ -414,17 +443,17 @@ fun SearchScreen(onOpen: (KpItem) -> Unit) {
         delay(600)
         status = "Ищу…"
         try {
-            found = KinoPub.search(q.trim())
+            found = searchAll(q.trim())
             status = if (found.isEmpty()) "Ничего не нашлось" else ""
-        } catch (e: Exception) { status = "kino.pub не ответил: ${e.message}" }
+        } catch (e: Exception) { status = "Поиск не удался: ${e.message}" }
     }
-    if (!KinoPub.loggedIn) { NeedLogin(); return }
+    if (!KinoPub.loggedIn && !Plex.loggedIn) { NeedLogin(); return }
     Column(Modifier.fillMaxSize().padding(top = 60.dp)) {
         BasicTextField(
             value = q, onValueChange = { q = it }, singleLine = true,
             textStyle = TextStyle(color = Ink, fontSize = 20.sp), cursorBrush = SolidColor(Accent),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { scope.launch { runCatching { found = KinoPub.search(q.trim()) } } }),
+            keyboardActions = KeyboardActions(onSearch = { scope.launch { runCatching { found = searchAll(q.trim()) } } }),
             decorationBox = { inner ->
                 Box { if (q.isEmpty()) Text("Название фильма или сериала", color = Dim, fontSize = 20.sp); inner() }
             },
@@ -440,7 +469,7 @@ fun SearchScreen(onOpen: (KpItem) -> Unit) {
 @Composable
 fun NeedLogin() {
     Box(Modifier.fillMaxSize().padding(top = 60.dp), contentAlignment = Alignment.Center) {
-        Text("Сначала войдите в kino.pub — кнопка «Войти» на главной", color = Mute, fontSize = 15.sp)
+        Text("Сначала войдите в kino.pub или Plex — в настройках (⚙ справа вверху)", color = Mute, fontSize = 15.sp)
     }
 }
 
