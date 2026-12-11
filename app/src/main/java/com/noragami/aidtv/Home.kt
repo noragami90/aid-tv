@@ -152,9 +152,11 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
             listOf("▶  Смотреть" to { scope.launch { playNow(ctx, k) }; Unit }, "Подробнее" to { onOpen(k) }))
     }
     val heroes: List<HeroView> = when {
-        r != null && r.hot.isNotEmpty() -> {
-            val kp = r.hot.take(4).map { k ->
-                HeroView("kino.pub · горячее", k.title, itemMeta(k), k.plot, Accent, k.wide.ifBlank { k.poster },
+        r != null -> {
+            // «горячее» kino.pub иногда приходит пустым — тогда берём новые фильмы, а не висим на «Загружаю…»
+            val (label, src) = if (r.hot.isNotEmpty()) "kino.pub · горячее" to r.hot else "kino.pub · новые фильмы" to r.movies
+            val kp = src.take(4).map { k ->
+                HeroView(label, k.title, itemMeta(k), k.plot, Accent, k.wide.ifBlank { k.poster },
                     listOf("▶  Смотреть" to { scope.launch { playNow(ctx, k) }; Unit }, "Подробнее" to { onOpen(k) }))
             }
             val nfh = nf?.heroes.orEmpty().map { x ->
@@ -162,7 +164,10 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
                     listOf("▶  Смотреть в Netflix" to { Netflix.open(ctx, x.item) }))
             }
             // вперемешку: kino.pub, Netflix, Plex, kino.pub, …
-            mix(kp, nfh, pxHeroes)
+            mix(kp, nfh, pxHeroes).ifEmpty {
+                listOf(HeroView("kino.pub", "Подборка пуста", emptyList(), "kino.pub не прислал новинок — попробуйте обновить.",
+                    Color(0xFF4A6A7A), "", listOf("Обновить" to { scope.launch { KinoStore.load(force = true) }; Unit })))
+            }
         }
         pxHeroes.isNotEmpty() && !KinoPub.loggedIn -> pxHeroes + HeroView("kino.pub", "Подключите kino.pub", emptyList(),
             "Войдите по коду — и здесь появятся новинки и «Продолжить просмотр» kino.pub.",
@@ -237,7 +242,8 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
         TopBar(state.tab, onTab = { state.tab = it }, onSettings = onSettings, solid = state.tab != 1 || list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 420,
             onFocus = { if (state.tab == 1) scope.launch { list.animateScrollToItem(0) } },
             onDown = {
-                if (state.tab == 1) { scope.launch { list.scrollToItem(0); delay(60); runCatching { heroFocus.requestFocus() } }; true }
+                // у баннера без кнопок («Загружаю…») фокусу некуда встать — отдаём «вниз» обычной навигации, к рядам
+                if (state.tab == 1 && heroes[hi].buttons.isNotEmpty()) { scope.launch { list.scrollToItem(0); delay(60); runCatching { heroFocus.requestFocus() } }; true }
                 else false
             })
         AidCard(Modifier.align(Alignment.BottomCenter))
