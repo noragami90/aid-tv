@@ -92,7 +92,7 @@ import androidx.compose.foundation.lazy.grid.items as gridItems
 // Размеры — из макета 1920×1080 (design/home.html), поделённые на 2: на ТВ 1080p это 960×540 dp.
 private val SIDE = 48.dp
 private val GAP = 13.dp
-private val TABS = listOf("Поиск", "Главная", "Каналы", "Фильмы", "Сериалы", "История", "Приложения")
+private val TABS = listOf("Поиск", "Главная", "Каналы", "Фильмы", "Сериалы", "История", "Игры", "Приложения")
 
 /** Что выбрано на главной — живёт дольше экрана (переживает «Назад» из карточки фильма). */
 class HomeState {
@@ -232,6 +232,7 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
             3 -> CatalogScreen("movie", onOpen)
             4 -> CatalogScreen("serial", onOpen)
             5 -> HistoryScreen(onOpen)
+            6 -> GamesScreen()
             else -> LazyVerticalGrid(
                 columns = GridCells.Adaptive(150.dp),
                 contentPadding = PaddingValues(start = SIDE, end = SIDE, top = 80.dp, bottom = 40.dp),
