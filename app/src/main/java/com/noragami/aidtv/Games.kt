@@ -14,7 +14,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -78,7 +81,7 @@ object AidAsk {
 }
 
 @Composable
-fun GamesScreen() {
+fun GamesScreen(first: FocusRequester = remember { FocusRequester() }) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val open = { g: GameCard ->
@@ -87,14 +90,16 @@ fun GamesScreen() {
         Unit
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 80.dp, bottom = 48.dp)) {
-        item { Shelf("С Аидом — голосом, задания на экране") { items(WITH_AID) { g -> GameTile(g) { open(g) } } } }
+        item { Shelf("С Аидом — голосом, задания на экране") {
+            items(WITH_AID) { g -> GameTile(g, if (g === WITH_AID.first()) Modifier.focusRequester(first) else Modifier) { open(g) } }
+        } }
         item { Shelf("С пультом") { items(WITH_REMOTE) { g -> GameTile(g) { open(g) } } } }
     }
 }
 
 @Composable
-private fun GameTile(g: GameCard, onClick: () -> Unit) {
-    Tile(onClick, Modifier.width(200.dp).height(112.dp), radius = 8) {
+private fun GameTile(g: GameCard, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Tile(onClick, modifier.width(200.dp).height(112.dp), radius = 8) {
         Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.Top) {
             Text(g.icon, fontSize = 24.sp)
             Spacer(Modifier.height(8.dp))

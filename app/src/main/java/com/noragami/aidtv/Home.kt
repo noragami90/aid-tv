@@ -137,6 +137,7 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
     val pxCont = px?.cont.orEmpty()
     val list = rememberLazyListState()
     val heroFocus = remember { FocusRequester() }
+    val gridFocus = remember { FocusRequester() }   // первая карточка «Игр» и «Приложений»
     // фон-герой гаснет, когда ряды поднимаются
     val fade by remember {
         derivedStateOf {
@@ -232,19 +233,21 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
             3 -> CatalogScreen("movie", onOpen)
             4 -> CatalogScreen("serial", onOpen)
             5 -> HistoryScreen(onOpen)
-            6 -> GamesScreen()
+            6 -> GamesScreen(gridFocus)
             else -> LazyVerticalGrid(
                 columns = GridCells.Adaptive(150.dp),
                 contentPadding = PaddingValues(start = SIDE, end = SIDE, top = 80.dp, bottom = 40.dp),
                 horizontalArrangement = Arrangement.spacedBy(GAP),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
-            ) { gridItems(apps, key = { it.pkg }) { AppCard(it) { launch(it) } } }
+            ) { gridItems(apps, key = { it.pkg }) { AppCard(it, if (it == apps.first()) Modifier.focusRequester(gridFocus) else Modifier) { launch(it) } } }
         }
         TopBar(state.tab, onTab = { state.tab = it }, onSettings = onSettings, solid = state.tab != 1 || list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 420,
             onFocus = { if (state.tab == 1) scope.launch { list.animateScrollToItem(0) } },
             onDown = {
                 // у баннера без кнопок («Загружаю…») фокусу некуда встать — отдаём «вниз» обычной навигации, к рядам
                 if (state.tab == 1 && heroes[hi].buttons.isNotEmpty()) { scope.launch { list.scrollToItem(0); delay(60); runCatching { heroFocus.requestFocus() } }; true }
+                // сетки «Игр» и «Приложений» обычная навигация из шапки не находит — ведём фокус сами
+                else if (state.tab >= 6) runCatching { gridFocus.requestFocus() }.isSuccess
                 else false
             })
         AidCard(Modifier.align(Alignment.BottomCenter))
@@ -456,10 +459,10 @@ fun ChannelCard(it: Channel) {
 }
 
 @Composable
-fun AppCard(app: TvApp, onClick: () -> Unit) {
+fun AppCard(app: TvApp, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val banner = remember(app.pkg) { app.banner?.toBitmap(320, 180)?.asImageBitmap() }
     val icon = remember(app.pkg) { if (banner == null) app.icon?.toBitmap(96, 96)?.asImageBitmap() else null }
-    Tile(onClick, Modifier.width(150.dp).height(84.dp), radius = 8) {
+    Tile(onClick, modifier.width(150.dp).height(84.dp), radius = 8) {
         if (banner != null) {
             Image(banner, app.label, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         } else {
