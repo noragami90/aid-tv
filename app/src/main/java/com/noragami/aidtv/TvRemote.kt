@@ -12,8 +12,18 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-/** Свой плеер на экране (kino.pub или канал): Аид ставит его на паузу напрямую — медиа-сессии у него нет. */
-object OwnPlayer { @Volatile var current: androidx.media3.exoplayer.ExoPlayer? = null }
+/** Свой плеер на экране (kino.pub или канал): Аид ставит его на паузу напрямую — медиа-сессии у него нет.
+ *  describe — что именно идёт и на какой минуте (для «кто это?», «что было в прошлой серии?»). */
+object OwnPlayer {
+    @Volatile var current: androidx.media3.exoplayer.ExoPlayer? = null
+    @Volatile var describe: (() -> String)? = null
+}
+
+/** «12:30» или «1:02:05». */
+fun clock(ms: Long): String {
+    val s = (ms / 1000).coerceAtLeast(0)
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+}
 
 /**
  * Команды от Аида («включи на телевизоре…»): приходят по тому же каналу событий,
@@ -45,6 +55,9 @@ object TvRemote {
             "channel" -> channel(m.optString("name"))
             "key" -> key(m.optString("action"), m.optInt("times", 1).coerceIn(1, 20))
             "sleep" -> sleep()
+            "now" -> OwnPlayer.describe?.invoke()
+                ?: "На экране не плеер Аид ТВ (другое приложение или главный экран) — что именно идёт, телевизор не знает."
+            "quiz" -> Quiz.update(ctx, m)
             else -> throw Fail("Такой команды Аид ТВ не знает")
         }
     }

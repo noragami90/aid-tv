@@ -290,12 +290,26 @@ class TvActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (::player.isInitialized) OwnPlayer.current = player
+        if (::player.isInitialized) { OwnPlayer.current = player; OwnPlayer.describe = ::describe }
+    }
+
+    /** Что идёт — для Аида: канал, передача по программе, сколько от неё прошло. */
+    private fun describe(): String {
+        val ch = list.getOrNull(index) ?: return "Телеканал без названия"
+        val now = System.currentTimeMillis()
+        fun about(p: Prog) = if (p.desc.isBlank()) "" else " Описание из программы: " + p.desc.take(400)
+        archive?.let { a ->
+            return "Канал «${ch.name}», из архива — «${a.title}» (${hhmm(a.start)}–${hhmm(a.stop)}), " +
+                "смотрим ${clock(player.currentPosition)} от начала.${about(a)}"
+        }
+        val p = Iptv.now(ch, now) ?: return "Канал «${ch.name}», прямой эфир; программы передач для него нет."
+        return "Канал «${ch.name}», прямой эфир: «${p.title}» (${hhmm(p.start)}–${hhmm(p.stop)}), " +
+            "идёт ${(now - p.start) / 60_000} мин из ${(p.stop - p.start) / 60_000}.${about(p)}"
     }
 
     override fun onStop() {
         super.onStop()
-        if (::player.isInitialized) { player.pause(); if (OwnPlayer.current === player) OwnPlayer.current = null }
+        if (::player.isInitialized) { player.pause(); if (OwnPlayer.current === player) { OwnPlayer.current = null; OwnPlayer.describe = null } }
     }
 
     override fun onStart() {

@@ -268,11 +268,20 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (::player.isInitialized) OwnPlayer.current = player
+        if (::player.isInitialized) { OwnPlayer.current = player; OwnPlayer.describe = ::describe }
+    }
+
+    /** Что идёт — для Аида: название, сезон и серия, минута. */
+    private fun describe(): String {
+        val v = videos.getOrNull(index)
+        val name = if (v != null && v.season > 0) "«$title», сезон ${v.season}, серия ${v.number}" else "«$title»"
+        val dur = player.duration.takeIf { it > 0 }?.let { " из ${clock(it)}" } ?: ""
+        val st = if (player.isPlaying) "" else " (на паузе)"
+        return "Смотрим $name — ${clock(player.currentPosition)}$dur$st. Источник: ${if (plex) "Plex" else "kino.pub"}."
     }
 
     override fun onStop() {
-        if (::player.isInitialized) { mark(state = "stopped"); player.pause(); if (OwnPlayer.current === player) OwnPlayer.current = null }
+        if (::player.isInitialized) { mark(state = "stopped"); player.pause(); if (OwnPlayer.current === player) { OwnPlayer.current = null; OwnPlayer.describe = null } }
         super.onStop()
     }
 
