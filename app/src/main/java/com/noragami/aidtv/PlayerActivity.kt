@@ -52,7 +52,7 @@ class PlayerActivity : ComponentActivity() {
     private var subs: List<Pair<String, String>> = emptyList()
     private var quality = 0
     private lateinit var bar: LinearLayout          // кнопки под названием
-    private lateinit var top: LinearLayout          // верх панели: название + кнопки (как у kino.pub)
+    private lateinit var topPanel: LinearLayout          // верх панели: название + кнопки (как у kino.pub)
     private lateinit var heading: TextView
     private lateinit var qualityBtn: TextView
     private lateinit var audioBtn: TextView
@@ -122,7 +122,7 @@ class PlayerActivity : ComponentActivity() {
             ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(dp(8), 0, 0, dp(12))
         }
-        top = LinearLayout(this).apply {
+        topPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(40), dp(28), dp(40), dp(36))
             // мягкое затемнение сверху — чтобы название читалось на любом кадре
@@ -133,10 +133,10 @@ class PlayerActivity : ComponentActivity() {
             addView(bar)
             visibility = View.GONE
         }
-        view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v -> top.visibility = v })
+        view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v -> topPanel.visibility = v })
         setContentView(FrameLayout(this).apply {
             addView(view, FrameLayout.LayoutParams(-1, -1))
-            addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+            addView(topPanel, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
             // экран «Кто в кадре»: фокус ему не нужен (кнопки ловит dispatchKeyEvent) — не отбираем его у плеера
             addView(ComposeView(this@PlayerActivity).apply {
                 isFocusable = false
