@@ -120,16 +120,23 @@ class PlayerActivity : ComponentActivity() {
             textSize = 20f
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setPadding(dp(8), 0, 0, dp(12))
+            setPadding(dp(8), 0, dp(24), 0)
         }
+        // крайние кнопки не отдают фокус вбок — иначе «вправо» с последней уводит вниз на «+30»
+        val buttons = (0 until bar.childCount).map { bar.getChildAt(it) }
+        buttons.forEach { it.id = View.generateViewId() }
+        buttons.first().nextFocusLeftId = buttons.first().id
+        buttons.last().nextFocusRightId = buttons.last().id
+        // одна строка: название слева, кнопки справа
         topPanel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(40), dp(28), dp(40), dp(36))
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(40), dp(28), dp(40), dp(48))
             // мягкое затемнение сверху — чтобы название читалось на любом кадре
             background = android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(0xCC000000.toInt(), 0x00000000))
-            addView(heading)
+            addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
             addView(bar)
             visibility = View.GONE
         }
