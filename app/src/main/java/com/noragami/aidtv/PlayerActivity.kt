@@ -93,8 +93,10 @@ class PlayerActivity : ComponentActivity() {
             .setPreferredAudioLanguage("ru").setPreferredTextLanguage("ru")
             .setSelectUndeterminedTextLanguage(false)
             .build()
-        view = PlayerView(this).apply {
+        // своя панель (res/layout/aid_player_controls.xml): время — полоска — длительность, кнопки ниже
+        view = (layoutInflater.inflate(R.layout.aid_player_view, null) as PlayerView).apply {
             setBackgroundColor(android.graphics.Color.BLACK)
+            setControllerAnimationEnabled(false)   // без сдвигов: полоска стоит в одной строке со временем
             this.player = this@PlayerActivity.player
             setShowSubtitleButton(true)
             setShowNextButton(false)   // следующая серия — сама или кнопкой Next на пульте

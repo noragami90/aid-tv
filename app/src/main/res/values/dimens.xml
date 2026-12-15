@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- своя панель плеера: полоска стоит в строке со временем, отступ снизу ей не нужен
+         (плеер выставляет его полоске сам из этого размера) -->
+    <dimen name="exo_styled_progress_margin_bottom">0dp</dimen>
+</resources>

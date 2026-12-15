@@ -5,4 +5,11 @@
     <color name="ink">#FFEBE8E3</color>
     <color name="mute">#FF8F8A83</color>
     <color name="accent">#FFD49A76</color>
+    <!-- плеер -->
+    <color name="aid_player_ink">#FFEBE8E3</color>
+    <color name="aid_player_mute">#FFB5B0A8</color>
+    <color name="aid_player_accent">#FFD49A76</color>
+    <color name="aid_player_buffered">#66EBE8E3</color>
+    <color name="aid_player_unplayed">#33EBE8E3</color>
+    <color name="aid_player_dim">#33000000</color>
 </resources>
