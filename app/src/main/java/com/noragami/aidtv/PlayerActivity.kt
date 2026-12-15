@@ -51,7 +51,11 @@ class PlayerActivity : ComponentActivity() {
     private var files: List<KpFile> = emptyList()
     private var subs: List<Pair<String, String>> = emptyList()
     private var quality = 0
-    private lateinit var bar: LinearLayout
+    private lateinit var bar: LinearLayout          // кнопки под названием
+    private lateinit var top: LinearLayout          // верх панели: название + кнопки (как у kino.pub)
+    private lateinit var heading: TextView
+    private lateinit var qualityBtn: TextView
+    private lateinit var audioBtn: TextView
     private var item: KpItem? = null
 
     private fun hideBars() = WindowInsetsControllerCompat(window, window.decorView).run {
@@ -98,18 +102,39 @@ class PlayerActivity : ComponentActivity() {
             controllerShowTimeoutMs = 4000
             keepScreenOn = true
         }
+        // перемотка по полоске: по 10 с за нажатие (по умолчанию — 1/20 фильма, это минуты)
+        view.findViewById<androidx.media3.ui.DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress)
+            ?.setKeyTimeIncrement(10_000)
+        qualityBtn = barButton("Качество") { chooseQuality() }
+        audioBtn = barButton("Озвучка") { chooseAudio() }
         bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(24), dp(20), dp(24), 0)
-            addView(barButton("Озвучка") { chooseAudio() })
-            addView(barButton("Качество") { chooseQuality() })
+            addView(qualityBtn)
+            addView(audioBtn)
             addView(barButton("Кто в кадре") { whoInFrame() })
+        }
+        heading = TextView(this).apply {
+            setTextColor(0xFFEBE8E3.toInt())
+            textSize = 20f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(8), 0, 0, dp(12))
+        }
+        top = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(40), dp(28), dp(40), dp(36))
+            // мягкое затемнение сверху — чтобы название читалось на любом кадре
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0xCC000000.toInt(), 0x00000000))
+            addView(heading)
+            addView(bar)
             visibility = View.GONE
         }
-        view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v -> bar.visibility = v })
+        view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v -> top.visibility = v })
         setContentView(FrameLayout(this).apply {
             addView(view, FrameLayout.LayoutParams(-1, -1))
-            addView(bar, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
+            addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
             // экран «Кто в кадре»: фокус ему не нужен (кнопки ловит dispatchKeyEvent) — не отбираем его у плеера
             addView(ComposeView(this@PlayerActivity).apply {
                 isFocusable = false
@@ -135,6 +160,7 @@ class PlayerActivity : ComponentActivity() {
         // Plex: звук TrueHD/DTS/Atmos ExoPlayer молча выключает и играет без звука — ловим это сами
         player.addListener(object : Player.Listener {
             override fun onTracksChanged(tracks: Tracks) {
+                updateLabels()
                 if (!plex) return
                 val audio = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
                 if (audio.isEmpty()) return
@@ -194,9 +220,31 @@ class PlayerActivity : ComponentActivity() {
                     .setSelectionFlags(0).build()
             })
             .build()
+        heading.text = headingText()
+        updateLabels()
         player.setMediaItem(item, posMs)
         player.prepare()
         player.playWhenReady = true
+    }
+
+    /** «Рождественская заварушка (2026)» или «Сериал · С1 Э3 · Название серии». */
+    private fun headingText(): String {
+        val v = videos[index]
+        val year = item?.year?.takeIf { it > 0 }?.let { " ($it)" } ?: ""
+        if (v.season <= 0) return "$title$year"
+        val ep = v.title.takeIf { it.isNotBlank() && !it.matches(Regex("(?i)(серия|эпизод|episode)?\\s*\\d+")) }
+        return listOfNotNull(title, "С${v.season} Э${v.number}", ep).joinToString("  ·  ")
+    }
+
+    /** На кнопках — что выбрано сейчас: «1080p», «LostFilm». */
+    private fun updateLabels() {
+        if (!::qualityBtn.isInitialized) return
+        qualityBtn.text = files.getOrNull(quality)?.label?.let { "Качество · $it" } ?: "Качество"
+        val groups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        val cur = groups.indexOfFirst { it.isSelected }
+        val name = videos.getOrNull(index)?.audios?.getOrNull(cur)
+            ?: groups.getOrNull(cur)?.getTrackFormat(0)?.let { it.label ?: it.language?.uppercase() }
+        audioBtn.text = name?.let { "Озвучка · ${it.substringBefore(" · ")}" } ?: "Озвучка"
     }
 
     private fun chooseQuality() {
