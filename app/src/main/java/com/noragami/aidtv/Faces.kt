@@ -101,14 +101,14 @@ object Faces {
     }
 
     /** Полный цикл: пауза → кадр → Аид → экран. Возвращает фразу для голоса. */
-    suspend fun ask(ctx: Context, player: Player, surface: SurfaceView?, cast: List<Person>): String {
+    suspend fun ask(ctx: Context, player: Player, surface: SurfaceView?, item: KpItem?): String {
         if (surface == null) return "Не получилось снять кадр"
         player.pause()
         val size = player.videoSize
         val frame = grab(surface, size.width, size.height) ?: return "Не получилось снять кадр с экрана"
         _state.value = State(frame)
         return try {
-            val res = request(ctx, frame, cast)
+            val res = request(ctx, frame, item)
             val hits = parse(res)
             if (_state.value?.frame === frame) {
                 _state.value = State(frame, loading = false, hits = hits,
@@ -122,13 +122,18 @@ object Faces {
         }
     }
 
-    private suspend fun request(ctx: Context, frame: Bitmap, cast: List<Person>): JSONObject = withContext(Dispatchers.IO) {
+    private suspend fun request(ctx: Context, frame: Bitmap, item: KpItem?): JSONObject = withContext(Dispatchers.IO) {
         val jpg = ByteArrayOutputStream().also { frame.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
         val body = JSONObject()
             .put("image", Base64.encodeToString(jpg, Base64.NO_WRAP))
             .put("cast", JSONArray().apply {
-                cast.forEach { p -> put(JSONObject().put("name", p.name).put("role", p.role).put("photo", p.photo)) }
+                castOf(item).forEach { p -> put(JSONObject().put("name", p.name).put("role", p.role).put("photo", p.photo)) }
             })
+        // по фильму Аид найдёт полный состав с портретами в TMDB
+        if (item != null) body.put("film", JSONObject()
+            .put("imdb", if (item.imdbId > 0) item.imdbId else "")
+            .put("title", item.title).put("original", item.original).put("year", item.year)
+            .put("type", item.type))
         val req = Request.Builder().url("http://${Prefs(ctx).host}/api/faces")
             .post(body.toString().toRequestBody("application/json".toMediaType())).build()
         http.newCall(req).execute().use { r ->

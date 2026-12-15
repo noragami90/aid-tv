@@ -37,6 +37,7 @@ data class KpItem(
     val note: String = "",      // подпись в «Продолжить»: «Plex · С2 Э6»
     val added: Long = 0,        // Plex: когда добавлено в библиотеку (unix)
     val people: List<Person> = emptyList(),   // Plex: актёры с ролями и портретами — для «Кто в кадре»
+    val imdbId: Int = 0,        // kino.pub: номер на IMDb (tt0133093 → 133093) — Аид найдёт состав в TMDB
 ) {
     val isSerial get() = type.contains("serial") || type == "tvshow"
     val isPlex get() = source == Plex.SOURCE
@@ -297,6 +298,7 @@ object KinoPub {
             newEpisodes = j.optInt("new", 0),
             cast = j.optString("cast").trim(),
             director = j.optString("director").trim(),
+            imdbId = j.optInt("imdb", 0),
         )
     }
 

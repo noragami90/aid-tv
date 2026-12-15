@@ -228,7 +228,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private suspend fun askFaces(): String =
-        Faces.ask(this, player, view.videoSurfaceView as? SurfaceView, Faces.castOf(item))
+        Faces.ask(this, player, view.videoSurfaceView as? SurfaceView, item)
 
     private fun dialog(title: String, items: List<String>, checked: Int, onPick: (Int) -> Unit) {
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
