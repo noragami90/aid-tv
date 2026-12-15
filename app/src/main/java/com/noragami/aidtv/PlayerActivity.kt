@@ -107,6 +107,7 @@ class PlayerActivity : ComponentActivity() {
         // перемотка по полоске: по 10 с за нажатие (по умолчанию — 1/20 фильма, это минуты)
         view.findViewById<androidx.media3.ui.DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress)
             ?.setKeyTimeIncrement(10_000)
+        styleSubtitles()
         qualityBtn = barButton("Качество") { chooseQuality() }
         audioBtn = barButton("Озвучка") { chooseAudio() }
         bar = LinearLayout(this).apply {
@@ -295,6 +296,17 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    /** Субтитры без чёрной рамки: белый текст с мягкой тенью (системный стиль ТВ рисует плашку). */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun styleSubtitles() {
+        view.subtitleView?.apply {
+            setApplyEmbeddedStyles(false)
+            setStyle(androidx.media3.ui.CaptionStyleCompat(
+                android.graphics.Color.WHITE, android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT,
+                androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW, 0xCC000000.toInt(), null))
+        }
+    }
 
     private fun barButton(text: String, onClick: () -> Unit) = TextView(this).apply {
         this.text = text
