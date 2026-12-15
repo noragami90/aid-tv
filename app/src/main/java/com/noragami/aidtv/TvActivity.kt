@@ -59,8 +59,9 @@ import kotlinx.coroutines.launch
 import androidx.lifecycle.lifecycleScope
 
 /**
- * Плеер IPTV: прямой эфир во весь экран. Вверх/вниз и кнопки каналов на пульте — соседний канал,
- * OK — плашка с названием и программой. Касание по экрану — плашка с кнопками.
+ * Плеер IPTV: прямой эфир во весь экран. Кнопки каналов на пульте — соседний канал.
+ * Колесо пульта: вправо — программа передач, влево — список каналов, вверх/вниз и OK — плашка внизу.
+ * Поток завис или оборвался — пишем, что случилось, и сами переподключаемся (через 2 с, дальше каждые 10 с).
  */
 class TvActivity : ComponentActivity() {
     private lateinit var player: ExoPlayer
@@ -71,7 +72,12 @@ class TvActivity : ComponentActivity() {
     private var error by mutableStateOf("")
     private var keep: kotlinx.coroutines.Job? = null
     private var archive by mutableStateOf<Prog?>(null)   // что смотрим из архива; null — прямой эфир
-    private var guide by mutableStateOf(false)            // панель «Программа»
+    private var guide by mutableStateOf(false)            // панель «Программа» (справа)
+    private var channels by mutableStateOf(false)         // панель «Каналы» (слева)
+    private var attempts = 0                              // попыток переподключиться подряд
+    private var retry: kotlinx.coroutines.Job? = null
+    private var stuckSince = 0L                           // с какого момента картинка не идёт
+    private var lastPos = -1L
     private var pv: PlayerView? = null
 
     private fun hideBars() = WindowInsetsControllerCompat(window, window.decorView).run {
@@ -93,11 +99,21 @@ class TvActivity : ComponentActivity() {
         if (list.isEmpty()) { finish(); return }
         player = ExoPlayer.Builder(this).build()
         player.addListener(object : Player.Listener {
-            override fun onPlayerError(e: PlaybackException) { error = if (e.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS)
-                "Канал сейчас не показывает — у провайдера нет потока. Переключите на соседний."
-                else "Канал не отвечает — проверьте интернет или переключите на соседний."; show() }
+            override fun onPlayerError(e: PlaybackException) {
+                // отстали от эфира — просто встаём на «сейчас», без ошибки на экране
+                if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) { player.seekToDefaultPosition(); player.prepare(); return }
+                val why = when {
+                    e.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "У провайдера нет потока"
+                    e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                        e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Нет связи с сервером канала"
+                    e.errorCode / 1000 == 4 -> "Ошибка декодера"
+                    else -> "Ошибка потока"
+                } + " (" + e.errorCodeName.removePrefix("ERROR_CODE_") + ")"
+                if (archive != null) { error = why; show(); return }
+                reconnect(why)
+            }
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_READY) error = ""
+                if (state == Player.STATE_READY) { error = ""; attempts = 0 }
                 if (state == Player.STATE_ENDED) archive?.let { a ->
                     val nxt = Iptv.guide(list[index]).firstOrNull { it.start >= a.stop }
                     if (nxt != null && nxt.stop < System.currentTimeMillis()) playArchive(nxt) else tune(index)
@@ -121,17 +137,25 @@ class TvActivity : ComponentActivity() {
                         }
                     }, Modifier.fillMaxSize())
                     LaunchedEffect(shownAt) { if (overlay) { delay(6_000); overlay = false } }
-                    AnimatedVisibility(overlay && !guide, Modifier.align(Alignment.BottomStart), enter = fadeIn(), exit = fadeOut()) {
+                    AnimatedVisibility(overlay && !guide && !channels, Modifier.align(Alignment.BottomStart), enter = fadeIn(), exit = fadeOut()) {
                         Info()
                     }
                     AnimatedVisibility(guide, Modifier.align(Alignment.CenterEnd), enter = fadeIn(), exit = fadeOut()) {
                         Guide()
                     }
+                    AnimatedVisibility(channels, Modifier.align(Alignment.CenterStart), enter = fadeIn(), exit = fadeOut()) {
+                        Channels()
+                    }
+                    // поток оборвался, а плашка спрятана — коротко сверху, что происходит
+                    if (error.isNotBlank() && !overlay) Text(error, color = Ink, fontSize = 13.sp,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(28.dp)
+                            .background(Color(0xCC0F0E0D), RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 8.dp))
                 }
             }
         }
         hideBars()
         tune(intent.getIntExtra("index", 0).coerceIn(0, list.size - 1))
+        watch()
     }
 
     @androidx.compose.runtime.Composable
@@ -154,12 +178,8 @@ class TvActivity : ComponentActivity() {
                     Text(if (a != null) "Архив  ·  ${day(a.start)}" else "${index + 1}  ·  ${ch.group}", color = Accent, fontSize = 11.sp)
                     Text(ch.name, color = Ink, fontSize = 24.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (archive != null) SmallButton("●  В эфир") { tune(index) }
-                    if (ch.archiveDays > 0 || epg[ch.tvgId] != null) SmallButton("Программа") { guide = true }
-                    SmallButton("▲  Пред.") { tune(index - 1) }
-                    SmallButton("▼  След.") { tune(index + 1) }
-                }
+                if (archive != null) SmallButton("●  В эфир") { tune(index) }
+                else Text("◀  каналы      программа  ▶", color = Dim, fontSize = 12.sp)
             }
             if (error.isNotBlank()) Text(error, color = Accent, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
             if (cur != null) {
@@ -188,9 +208,47 @@ class TvActivity : ComponentActivity() {
         error = ""
         archive = null
         guide = false
+        channels = false
         pv?.useController = false
+        retry?.cancel(); attempts = 0; stuckSince = 0
         keep?.cancel()
         keep = lifecycleScope.launch { delay(10_000); Iptv.remember(ch) }  // в «недавние» — если смотрели, а не пролистали
+        load(ch)
+        show()
+    }
+
+    /** Поток прервался или завис: пишем почему и перезапускаем канал — сначала через 2 с, дальше каждые 10 с. */
+    private fun reconnect(why: String) {
+        if (archive != null) return
+        retry?.cancel()
+        attempts++
+        stuckSince = 0
+        error = "$why · переподключаюсь" + if (attempts > 1) ", попытка $attempts" else ""
+        val i = index
+        retry = lifecycleScope.launch {
+            delay(if (attempts == 1) 2_000 else 10_000)
+            if (index == i && archive == null) load(list[i])
+        }
+    }
+
+    /** Сторож эфира: картинка не идёт дольше 10 с без всякой ошибки (поток подвис) — переподключаемся. */
+    private fun watch() = lifecycleScope.launch {
+        while (true) {
+            delay(2_000)
+            if (archive != null || !player.playWhenReady || retry?.isActive == true) { stuckSince = 0; continue }
+            val pos = player.currentPosition
+            val moving = player.playbackState == Player.STATE_READY && pos != lastPos
+            lastPos = pos
+            val now = System.currentTimeMillis()
+            when {
+                moving -> stuckSince = 0
+                stuckSince == 0L -> stuckSince = now
+                now - stuckSince > 10_000 -> reconnect(if (player.playbackState == Player.STATE_BUFFERING) "Поток завис" else "Поток остановился")
+            }
+        }
+    }
+
+    private fun load(ch: TvChannel) {
         player.setMediaItem(
             MediaItem.Builder().setUri(ch.url)
                 .setMimeType(MimeTypes.APPLICATION_M3U8.takeIf { ch.url.contains(".m3u8") })
@@ -199,15 +257,16 @@ class TvActivity : ComponentActivity() {
         )
         player.prepare()
         player.playWhenReady = true
-        show()
     }
 
     private fun playArchive(p: Prog) {
         val ch = list[index]
         val url = Iptv.archiveUrl(ch, p) ?: return
         error = ""
+        retry?.cancel()
         archive = p
         guide = false
+        channels = false
         pv?.useController = true
         player.setMediaItem(MediaItem.Builder().setUri(url)
             .setMimeType(MimeTypes.APPLICATION_M3U8.takeIf { url.contains(".m3u8") }).build())
@@ -227,7 +286,7 @@ class TvActivity : ComponentActivity() {
         val focus = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
         LaunchedEffect(Unit) { delay(100); runCatching { focus.requestFocus() } }
         Column(
-            Modifier.fillMaxHeight().width(440.dp).background(Color(0xF20F0E0D)).padding(top = 28.dp, start = 20.dp, end = 20.dp),
+            Modifier.fillMaxHeight().width(440.dp).background(PANEL).padding(top = 28.dp, start = 20.dp, end = 20.dp),
         ) {
             Text("Программа · ${ch.name}", color = Ink, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(if (ch.archiveDays > 0) "Прошедшие передачи — из архива, ${ch.archiveDays} дн." else "Архива у этого канала нет",
@@ -259,14 +318,55 @@ class TvActivity : ComponentActivity() {
         }
     }
 
-    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
-        if (guide) {
-            if (e.action == KeyEvent.ACTION_DOWN && (e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
-                guide = false; return true
+    /** Список каналов поверх эфира (слева): переключиться, не выходя на главную. */
+    @androidx.compose.runtime.Composable
+    private fun Channels() {
+        val now by rememberClock()
+        val epg by Iptv.epg.collectAsState()
+        val state = androidx.compose.foundation.lazy.rememberLazyListState((index - 3).coerceAtLeast(0))
+        val focus = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
+        LaunchedEffect(Unit) { delay(100); runCatching { focus.requestFocus() } }
+        Column(Modifier.fillMaxHeight().width(440.dp).background(PANEL).padding(top = 28.dp, start = 20.dp, end = 20.dp)) {
+            Text("Каналы", color = Ink, fontSize = 18.sp)
+            Text("${list.size} в списке", color = Mute, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
+            androidx.compose.foundation.lazy.LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(4.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
+                items(list.size, key = { list[it].key }) { i ->
+                    val ch = list[i]
+                    val prog = remember2(epg, now, ch.key) { Iptv.now(ch, now) }
+                    val mod = if (i == index) Modifier.focusRequester(focus) else Modifier
+                    Tile({ tune(i) }, mod.fillMaxWidth(), radius = 8) {
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("${i + 1}", color = Dim, fontSize = 12.sp, modifier = Modifier.width(34.dp))
+                            TvLogo(ch, 28)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(ch.name, color = if (i == index) Accent else Ink, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (prog != null) Text(prog.title, color = Mute, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
             }
+        }
+    }
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        val down = e.action == KeyEvent.ACTION_DOWN
+        if (guide || channels) {
+            // закрыть: «Назад» или стрелка в сторону, откуда панель пришла
+            val close = e.keyCode == KeyEvent.KEYCODE_BACK ||
+                (guide && e.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) || (channels && e.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)
+            if (close) { if (down) { guide = false; channels = false }; return true }
             return super.dispatchKeyEvent(e)
         }
-        if (e.action == KeyEvent.ACTION_DOWN && !overlay && e.keyCode == KeyEvent.KEYCODE_GUIDE) { guide = true; return true }
+        if (down && e.keyCode == KeyEvent.KEYCODE_GUIDE) { guide = true; overlay = false; return true }
+        // прямой эфир, колесо пульта: вправо — программа, влево — каналы, вверх/вниз — плашка внизу
+        if (down && archive == null) when (e.keyCode) {
+            KeyEvent.KEYCODE_DPAD_RIGHT -> { guide = true; overlay = false; return true }
+            KeyEvent.KEYCODE_DPAD_LEFT -> { channels = true; overlay = false; return true }
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> { show(); return true }
+        }
         if (archive != null && !overlay) {
             // в архиве стрелки и OK — перемотка и пауза в панели плеера
             if (e.action == KeyEvent.ACTION_DOWN && e.keyCode == KeyEvent.KEYCODE_BACK && pv?.isControllerFullyVisible == true) {
@@ -274,12 +374,9 @@ class TvActivity : ComponentActivity() {
             }
             if (e.keyCode != KeyEvent.KEYCODE_BACK && pv?.dispatchKeyEvent(e) == true) return true
         }
-        if (e.action == KeyEvent.ACTION_DOWN && !overlay && archive == null && e.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) { guide = true; return true }
         if (e.action == KeyEvent.ACTION_DOWN) when (e.keyCode) {
             KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> { tune(index - 1); return true }
             KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> { tune(index + 1); return true }
-            KeyEvent.KEYCODE_DPAD_UP -> if (!overlay && archive == null) { tune(index - 1); return true }
-            KeyEvent.KEYCODE_DPAD_DOWN -> if (!overlay && archive == null) { tune(index + 1); return true }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_INFO ->
                 if (!overlay) { show(); return true }
             KeyEvent.KEYCODE_BACK -> if (overlay) { overlay = false; return true }
@@ -342,6 +439,9 @@ private fun SmallButton(text: String, onClick: () -> Unit) {
         Text(text, color = Ink, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp))
     }
 }
+
+/** Панели поверх эфира — полупрозрачные, чтобы видеть картинку. */
+private val PANEL = Color(0xD90F0E0D)
 
 private val dayFmt = java.text.SimpleDateFormat("EEEE, d MMMM", java.util.Locale("ru"))
 private fun day(t: Long): String {
