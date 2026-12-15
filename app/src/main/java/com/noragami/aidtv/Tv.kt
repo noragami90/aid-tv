@@ -93,6 +93,15 @@ fun TvChannelCard(ch: TvChannel, now: Long, modifier: Modifier = Modifier, onCli
     }
 }
 
+/** Категории каналов — те же, что во вкладке «Каналы» и в панели каналов плеера. */
+fun channelGroups(all: List<TvChannel>) = listOf("Недавние", "Все") + all.map { it.group }.distinct()
+
+fun channelsIn(ctx: android.content.Context, all: List<TvChannel>, group: String) = when (group) {
+    "Все" -> all.filter { it.group != Iptv.ADULT }
+    "Недавние" -> Iptv.homeRow(40).filter { it.key in Prefs(ctx).recentChannels }
+    else -> all.filter { it.group == group }
+}
+
 @Composable
 fun ChannelsScreen() {
     val ctx = LocalContext.current
@@ -101,15 +110,9 @@ fun ChannelsScreen() {
     val epgStatus by Iptv.epgStatus.collectAsState()
     val now by rememberClock()
     LaunchedEffect(Unit) { Iptv.load() }
-    val groups = remember(all) { listOf("Недавние", "Все") + all.map { it.group }.distinct() }
+    val groups = remember(all) { channelGroups(all) }
     var group by rememberSaveable { mutableStateOf(if (Prefs(ctx).recentChannels.isNotEmpty()) "Недавние" else "Все") }
-    val shown = remember(all, group) {
-        when (group) {
-            "Все" -> all.filter { it.group != Iptv.ADULT }
-            "Недавние" -> Iptv.homeRow(40).filter { it.key in Prefs(ctx).recentChannels }
-            else -> all.filter { it.group == group }
-        }
-    }
+    val shown = remember(all, group) { channelsIn(ctx, all, group) }
     if (!Iptv.configured) {
         Box(Modifier.fillMaxSize().padding(top = 60.dp, start = 48.dp, end = 48.dp), contentAlignment = Alignment.Center) {
             Text("Плейлист не задан. Вставьте ссылку на плейлист M3U в Настройках → IPTV.", color = Mute, fontSize = 15.sp)
@@ -150,7 +153,7 @@ fun ChannelsScreen() {
             gridItems(shown, key = { it.key }) { ch ->
                 val i = shown.indexOf(ch)
                 TvChannelCard(ch, now, Modifier.onFocusChanged { if (it.hasFocus) focused = i }
-                    .then(if (i == 0) Modifier.focusRequester(first) else Modifier)) { TvActivity.play(ctx, shown, i) }
+                    .then(if (i == 0) Modifier.focusRequester(first) else Modifier)) { TvActivity.play(ctx, shown, i, group) }
             }
         }
     }
