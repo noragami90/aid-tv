@@ -42,6 +42,11 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.grid.items as gridItems
 
 /** Текущее время, обновляется раз в 30 с — для «что сейчас в эфире». */
@@ -59,11 +64,11 @@ fun TvLogo(ch: TvChannel, size: Int = 32) {
 }
 
 @Composable
-fun TvChannelCard(ch: TvChannel, now: Long, onClick: () -> Unit) {
+fun TvChannelCard(ch: TvChannel, now: Long, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val epg by Iptv.epg.collectAsState()
     val prog = remember(epg, now, ch.key) { Iptv.now(ch, now) }
     val art by produceState<String?>(null, prog?.title) { value = prog?.let { Iptv.art(it) } }
-    Tile(onClick, Modifier.width(200.dp).height(112.dp), radius = 8) {
+    Tile(onClick, modifier.width(200.dp).height(112.dp), radius = 8) {
         art?.let {
             AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
@@ -121,15 +126,27 @@ fun ChannelsScreen() {
         }
         val grid = rememberLazyGridState()
         LaunchedEffect(group) { grid.scrollToItem(0) }
+        // «Назад» в глубине списка — сразу к началу, на первый канал (а не листать весь список вверх)
+        val first = remember { androidx.compose.ui.focus.FocusRequester() }
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        var backing by remember { mutableStateOf(false) }
         LazyVerticalGrid(
             state = grid,
+            modifier = Modifier.onPreviewKeyEvent { e ->
+                if (e.key != androidx.compose.ui.input.key.Key.Back) return@onPreviewKeyEvent false
+                if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) {
+                    backing = grid.firstVisibleItemIndex > 0
+                    if (backing) scope.launch { grid.scrollToItem(0); delay(60); runCatching { first.requestFocus() } }
+                    backing
+                } else backing.also { backing = false }   // отпускание той же кнопки — тоже наше
+            },
             columns = GridCells.Adaptive(200.dp),
             contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 12.dp, bottom = 40.dp),
             horizontalArrangement = Arrangement.spacedBy(13.dp),
             verticalArrangement = Arrangement.spacedBy(13.dp),
         ) {
             gridItems(shown, key = { it.key }) { ch ->
-                TvChannelCard(ch, now) { TvActivity.play(ctx, shown, shown.indexOf(ch)) }
+                TvChannelCard(ch, now, if (ch == shown.first()) Modifier.focusRequester(first) else Modifier) { TvActivity.play(ctx, shown, shown.indexOf(ch)) }
             }
         }
     }
