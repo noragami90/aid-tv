@@ -43,6 +43,7 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -126,19 +127,20 @@ fun ChannelsScreen() {
         }
         val grid = rememberLazyGridState()
         LaunchedEffect(group) { grid.scrollToItem(0) }
-        // «Назад» в глубине списка — сразу к началу, на первый канал (а не листать весь список вверх)
+        // «вниз» с последнего ряда — по кругу к первому каналу (а не листать весь список вверх)
         val first = remember { androidx.compose.ui.focus.FocusRequester() }
         val scope = androidx.compose.runtime.rememberCoroutineScope()
-        var backing by remember { mutableStateOf(false) }
+        var focused by remember { mutableStateOf(-1) }
         LazyVerticalGrid(
             state = grid,
             modifier = Modifier.onPreviewKeyEvent { e ->
-                if (e.key != androidx.compose.ui.input.key.Key.Back) return@onPreviewKeyEvent false
-                if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) {
-                    backing = grid.firstVisibleItemIndex > 0
-                    if (backing) scope.launch { grid.scrollToItem(0); delay(60); runCatching { first.requestFocus() } }
-                    backing
-                } else backing.also { backing = false }   // отпускание той же кнопки — тоже наше
+                if (e.key != androidx.compose.ui.input.key.Key.DirectionDown || e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown)
+                    return@onPreviewKeyEvent false
+                val seen = grid.layoutInfo.visibleItemsInfo
+                val lastRow = seen.firstOrNull { it.index == shown.lastIndex }?.row
+                val atBottom = lastRow != null && seen.firstOrNull { it.index == focused }?.row == lastRow
+                if (atBottom) scope.launch { grid.scrollToItem(0); delay(60); runCatching { first.requestFocus() } }
+                atBottom
             },
             columns = GridCells.Adaptive(200.dp),
             contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 12.dp, bottom = 40.dp),
@@ -146,7 +148,9 @@ fun ChannelsScreen() {
             verticalArrangement = Arrangement.spacedBy(13.dp),
         ) {
             gridItems(shown, key = { it.key }) { ch ->
-                TvChannelCard(ch, now, if (ch == shown.first()) Modifier.focusRequester(first) else Modifier) { TvActivity.play(ctx, shown, shown.indexOf(ch)) }
+                val i = shown.indexOf(ch)
+                TvChannelCard(ch, now, Modifier.onFocusChanged { if (it.hasFocus) focused = i }
+                    .then(if (i == 0) Modifier.focusRequester(first) else Modifier)) { TvActivity.play(ctx, shown, i) }
             }
         }
     }
