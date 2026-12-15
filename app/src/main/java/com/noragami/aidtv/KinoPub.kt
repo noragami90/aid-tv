@@ -36,6 +36,7 @@ data class KpItem(
     val score: Double = 0.0,    // Plex: оценка зрителей (TMDB, Rotten Tomatoes), если не IMDb
     val note: String = "",      // подпись в «Продолжить»: «Plex · С2 Э6»
     val added: Long = 0,        // Plex: когда добавлено в библиотеку (unix)
+    val people: List<Person> = emptyList(),   // Plex: актёры с ролями и портретами — для «Кто в кадре»
 ) {
     val isSerial get() = type.contains("serial") || type == "tvshow"
     val isPlex get() = source == Plex.SOURCE

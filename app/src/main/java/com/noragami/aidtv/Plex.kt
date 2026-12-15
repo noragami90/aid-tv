@@ -371,6 +371,13 @@ object Plex {
             quality = q,
             duration = (j.optLong("duration") / 1000).toInt(),
             cast = tags(j, "Role").take(8).joinToString(", "),
+            people = j.optJSONArray("Role")?.let { a ->
+                (0 until a.length()).mapNotNull { a.optJSONObject(it) }.mapNotNull { r ->
+                    r.optString("tag").takeIf { it.isNotBlank() }?.let { n ->
+                        Person(n, r.optString("role"), img(r.optString("thumb"), 300, 300))
+                    }
+                }
+            } ?: emptyList(),
             director = tags(j, "Director").joinToString(", "),
             source = SOURCE,
             added = j.optLong("addedAt"),

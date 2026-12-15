@@ -17,6 +17,7 @@ import org.json.JSONObject
 object OwnPlayer {
     @Volatile var current: androidx.media3.exoplayer.ExoPlayer? = null
     @Volatile var describe: (() -> String)? = null
+    @Volatile var faces: (suspend () -> String)? = null    // «кто в кадре» — только в нашем плеере
 }
 
 /** «12:30» или «1:02:05». */
@@ -58,6 +59,7 @@ object TvRemote {
             "now" -> OwnPlayer.describe?.invoke()
                 ?: "На экране не плеер Аид ТВ (другое приложение или главный экран) — что именно идёт, телевизор не знает."
             "quiz" -> Quiz.update(ctx, m)
+            "faces" -> (OwnPlayer.faces ?: throw Fail("Кто в кадре узнаю только в плеере Аида (kino.pub, Plex) — сейчас там ничего не идёт")).invoke()
             else -> throw Fail("Такой команды Аид ТВ не знает")
         }
     }

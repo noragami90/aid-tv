@@ -28,6 +28,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import android.view.SurfaceView
+import androidx.compose.ui.platform.ComposeView
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -50,6 +52,7 @@ class PlayerActivity : ComponentActivity() {
     private var subs: List<Pair<String, String>> = emptyList()
     private var quality = 0
     private lateinit var bar: LinearLayout
+    private var item: KpItem? = null
 
     private fun hideBars() = WindowInsetsControllerCompat(window, window.decorView).run {
         hide(WindowInsetsCompat.Type.systemBars())
@@ -75,6 +78,7 @@ class PlayerActivity : ComponentActivity() {
         plex = intent.getBooleanExtra("plex", false)
         title = intent.getStringExtra("title").orEmpty()
         videos = Pending.videos
+        item = Pending.item
         index = intent.getIntExtra("index", 0).coerceIn(0, (videos.size - 1).coerceAtLeast(0))
         if (videos.isEmpty()) { finish(); return }
 
@@ -99,12 +103,19 @@ class PlayerActivity : ComponentActivity() {
             setPadding(dp(24), dp(20), dp(24), 0)
             addView(barButton("Озвучка") { chooseAudio() })
             addView(barButton("Качество") { chooseQuality() })
+            addView(barButton("Кто в кадре") { whoInFrame() })
             visibility = View.GONE
         }
         view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v -> bar.visibility = v })
         setContentView(FrameLayout(this).apply {
             addView(view, FrameLayout.LayoutParams(-1, -1))
             addView(bar, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
+            // экран «Кто в кадре»: фокус ему не нужен (кнопки ловит dispatchKeyEvent) — не отбираем его у плеера
+            addView(ComposeView(this@PlayerActivity).apply {
+                isFocusable = false
+                descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                setContent { FacesOverlay() }
+            }, FrameLayout.LayoutParams(-1, -1))
         })
         hideBars()
         player.addListener(object : Player.Listener {
@@ -210,6 +221,15 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    /** «Кто в кадре» с пульта: пауза, кадр — Аиду, рамки с именами поверх. */
+    private fun whoInFrame() {
+        view.hideController()
+        lifecycleScope.launch { askFaces() }
+    }
+
+    private suspend fun askFaces(): String =
+        Faces.ask(this, player, view.videoSurfaceView as? SurfaceView, Faces.castOf(item))
+
     private fun dialog(title: String, items: List<String>, checked: Int, onPick: (Int) -> Unit) {
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(title)
@@ -254,6 +274,16 @@ class PlayerActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // экран «Кто в кадре»: стрелки листают лица, «Назад» и OK — к фильму (он на паузе)
+        if (Faces.open) {
+            if (event.action == KeyEvent.ACTION_DOWN) when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_UP -> Faces.move(-1)
+                KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN -> Faces.move(1)
+                KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> Faces.close()
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY -> { Faces.close(); player.play() }
+            }
+            return true
+        }
         // «Следующая серия» с пульта и кнопка Next в панели
         if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_MEDIA_NEXT && index + 1 < videos.size) {
             mark(); open(index + 1, 0); return true
@@ -268,7 +298,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (::player.isInitialized) { OwnPlayer.current = player; OwnPlayer.describe = ::describe }
+        if (::player.isInitialized) { OwnPlayer.current = player; OwnPlayer.describe = ::describe; OwnPlayer.faces = ::askFaces }
     }
 
     /** Что идёт — для Аида: название, сезон и серия, минута. */
@@ -281,7 +311,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        if (::player.isInitialized) { mark(state = "stopped"); player.pause(); if (OwnPlayer.current === player) { OwnPlayer.current = null; OwnPlayer.describe = null } }
+        if (::player.isInitialized) { mark(state = "stopped"); player.pause(); if (OwnPlayer.current === player) { OwnPlayer.current = null; OwnPlayer.describe = null; OwnPlayer.faces = null }; Faces.close() }
         super.onStop()
     }
 
@@ -292,13 +322,14 @@ class PlayerActivity : ComponentActivity() {
     }
 
     /** Список серий передаём в памяти: в Intent он может не влезть. */
-    object Pending { var videos: List<KpVideo> = emptyList() }
+    object Pending { var videos: List<KpVideo> = emptyList(); var item: KpItem? = null }
 
     companion object {
         private const val TAG = "AidPlayer"
 
         fun play(context: Context, item: KpItem, videos: List<KpVideo>, index: Int, start: Int = -1) {
             Pending.videos = videos
+            Pending.item = item
             context.startActivity(Intent(context, PlayerActivity::class.java)
                 .apply { if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
                 .putExtra("item", item.id).putExtra("title", item.title).putExtra("plex", item.isPlex)
