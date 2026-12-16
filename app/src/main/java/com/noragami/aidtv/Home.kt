@@ -98,6 +98,7 @@ private val TABS = listOf("Поиск", "Главная", "Каналы", "Фи�
 class HomeState {
     var tab by mutableIntStateOf(1)
     var hero by mutableIntStateOf(0)
+    var homeKey by mutableIntStateOf(0)   // растёт на каждое нажатие «Домой» на пульте
 }
 
 /** Большой баннер сверху: фильм kino.pub, приглашение войти или пример. */
@@ -138,6 +139,11 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
     val list = rememberLazyListState()
     val heroFocus = remember { FocusRequester() }
     val gridFocus = remember { FocusRequester() }   // первая карточка «Игр» и «Приложений»
+    // «Домой» на пульте, когда Аид ТВ уже открыт: наверх «Главной», фокус на баннер
+    LaunchedEffect(state.homeKey) {
+        if (state.homeKey == 0) return@LaunchedEffect
+        list.scrollToItem(0); delay(150); runCatching { heroFocus.requestFocus() }
+    }
     // фон-герой гаснет, когда ряды поднимаются
     val fade by remember {
         derivedStateOf {

@@ -123,6 +123,11 @@ class MainActivity : ComponentActivity() {
                 val home = remember { HomeState() }
                 // стек экранов поверх главной: карточка фильма → похожий → …
                 val stack = remember { mutableStateListOf<Screen>() }
+                // «Домой» на пульте: закрыть всё поверх главной и встать на вкладку «Главная»
+                LaunchedEffect(homePresses) {
+                    if (homePresses == 0) return@LaunchedEffect
+                    stack.clear(); home.tab = 1; home.homeKey++
+                }
                 val top = stack.lastOrNull()
                 Box(Modifier.fillMaxSize().background(Bg)) {
                     when (top) {
@@ -143,6 +148,14 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = top == null) { home.tab = 1 }
             }
         }
+    }
+
+    private var homePresses by androidx.compose.runtime.mutableIntStateOf(0)
+
+    /** Аид ТВ — главный экран телевизора: «Домой», пока он открыт, приходит сюда новым интентом. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) homePresses++
     }
 
     override fun onResume() {
