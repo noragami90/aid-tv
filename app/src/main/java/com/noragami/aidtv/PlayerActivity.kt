@@ -118,7 +118,7 @@ class PlayerActivity : ComponentActivity() {
         }
         heading = TextView(this).apply {
             setTextColor(0xFFEBE8E3.toInt())
-            textSize = 20f
+            textSize = 16f
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(dp(8), 0, dp(24), 0)
@@ -243,7 +243,7 @@ class PlayerActivity : ComponentActivity() {
         val year = item?.year?.takeIf { it > 0 }?.let { " ($it)" } ?: ""
         if (v.season <= 0) return "$title$year"
         val ep = v.title.takeIf { it.isNotBlank() && !it.matches(Regex("(?i)(серия|эпизод|episode)?\\s*\\d+")) }
-        return listOfNotNull(title, "С${v.season} Э${v.number}", ep).joinToString("  ·  ")
+        return listOfNotNull(title, "С${v.season} Э${v.number}", ep).joinToString(" · ")
     }
 
     /** На кнопках — что выбрано сейчас: «1080p», «LostFilm». */
@@ -311,8 +311,8 @@ class PlayerActivity : ComponentActivity() {
     private fun barButton(text: String, onClick: () -> Unit) = TextView(this).apply {
         this.text = text
         setTextColor(android.graphics.Color.WHITE)
-        textSize = 15f
-        setPadding(dp(16), dp(8), dp(16), dp(8))
+        textSize = 13f
+        setPadding(dp(12), dp(6), dp(12), dp(6))
         isFocusable = true
         isClickable = true
         val shape = { c: Int -> android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(c) } }
@@ -322,7 +322,7 @@ class PlayerActivity : ComponentActivity() {
         }
         setOnFocusChangeListener { _, f -> setTextColor(if (f) 0xFF0F0E0D.toInt() else android.graphics.Color.WHITE) }
         setOnClickListener { onClick() }
-        layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) }
+        layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) }
     }
 
     private fun startTicker() {
