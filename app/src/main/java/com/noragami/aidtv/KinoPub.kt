@@ -177,19 +177,38 @@ object KinoPub {
 
     private fun list(j: JSONObject) = j.optJSONArray("items")?.let { a -> (0 until a.length()).map { item(a.getJSONObject(it)) }.distinctBy { it.id } } ?: emptyList()
 
-    suspend fun fresh(type: String, page: Int = 1) = io { list(get("/v1/items/fresh", "type" to type, "page" to page, "perpage" to 30)) }
-    suspend fun hot(type: String, page: Int = 1) = io { list(get("/v1/items/hot", "type" to type, "page" to page, "perpage" to 30)) }
-    suspend fun popular(type: String, page: Int = 1) = io { list(get("/v1/items/popular", "type" to type, "page" to page, "perpage" to 30)) }
+    suspend fun fresh(type: String, page: Int = 1) =
+        if (type == UHD) items(type, "created-", null, page) else io { list(get("/v1/items/fresh", "type" to type, "page" to page, "perpage" to 30)) }
+    suspend fun hot(type: String, page: Int = 1) =
+        if (type == UHD) items(type, "watchers-", null, page) else io { list(get("/v1/items/hot", "type" to type, "page" to page, "perpage" to 30)) }
+    suspend fun popular(type: String, page: Int = 1) =
+        if (type == UHD) items(type, "views-", null, page) else io { list(get("/v1/items/popular", "type" to type, "page" to page, "perpage" to 30)) }
     /** Каталог с фильтрами: [sort] — «views-», «created-», «rating-», «imdb_rating-», «kinopoisk_rating-», «year-». */
     suspend fun items(type: String, sort: String, genre: Int?, page: Int = 1) = io {
-        list(get("/v1/items", "type" to type, "sort" to sort, "genre" to genre, "page" to page, "perpage" to 30))
+        if (type == UHD) {
+            // «4K» в kino.pub — не тип видео, а фильтр по качеству: фильмы, у которых есть 2160p
+            val q = uhdQualityId
+            val r = list(get("/v1/items", "type" to "movie", "quality[]" to q, "sort" to sort, "genre" to genre, "page" to page, "perpage" to 30))
+            Log.i(TAG, "4K: качество id=$q, пришло ${r.size}, качества: ${r.take(5).map { it.quality }}")
+            r
+        } else list(get("/v1/items", "type" to type, "sort" to sort, "genre" to genre, "page" to page, "perpage" to 30))
+    }
+
+    private const val UHD = "4k"
+
+    /** id качества 2160p из справочника kino.pub (обычно 4). */
+    private val uhdQualityId: Int by lazy {
+        runCatching {
+            val a = get("/v1/references/video-quality").optJSONArray("items") ?: JSONArray()
+            (0 until a.length()).map { a.getJSONObject(it) }.firstOrNull { it.optInt("quality") >= 2160 }?.optInt("id")
+        }.getOrNull() ?: 4
     }
 
     private val genreCache = HashMap<String, List<Pair<Int, String>>>()
 
     /** Жанры для типа: id и название. */
     suspend fun genres(type: String): List<Pair<Int, String>> = genreCache[type] ?: io {
-        val a = get("/v1/genres", "type" to type).optJSONArray("items") ?: JSONArray()
+        val a = get("/v1/genres", "type" to if (type == UHD) "movie" else type).optJSONArray("items") ?: JSONArray()
         (0 until a.length()).map { a.getJSONObject(it) }.map { it.optInt("id") to it.optString("title") }
             .filter { it.second.isNotBlank() }.sortedBy { it.second }
     }.also { genreCache[type] = it }
