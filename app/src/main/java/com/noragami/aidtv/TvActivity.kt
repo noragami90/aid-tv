@@ -21,6 +21,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -342,6 +345,9 @@ class TvActivity : ComponentActivity() {
         LaunchedEffect(panelGroup) { if (state.firstVisibleItemIndex > 0 || start > 3) state.scrollToItem((start - 3).coerceAtLeast(0)) }
         val focus = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
         val groupFocus = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
+        val firstCh = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        var focusedCh by androidx.compose.runtime.remember { mutableIntStateOf(-1) }
         LaunchedEffect(Unit) { delay(100); runCatching { focus.requestFocus() }.onFailure { runCatching { groupFocus.requestFocus() } } }
         Row(Modifier.fillMaxHeight().background(PANEL).padding(top = 28.dp, start = 20.dp, end = 20.dp)) {
             Column(Modifier.width(190.dp).onFocusChanged { catsFocused = it.hasFocus }) {
@@ -364,13 +370,22 @@ class TvActivity : ComponentActivity() {
                 Text(panelGroup, color = Ink, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${shown.size} в списке", color = Mute, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
                 if (shown.isEmpty()) Text("Здесь пусто", color = Dim, fontSize = 13.sp)
+                // «вниз» с последнего канала — по кругу к первому
                 androidx.compose.foundation.lazy.LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.onPreviewKeyEvent { e ->
+                        val wrap = e.key == androidx.compose.ui.input.key.Key.DirectionDown &&
+                            e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && shown.size > 1 && focusedCh == shown.lastIndex
+                        if (wrap) scope.launch { state.scrollToItem(0); delay(60); runCatching { firstCh.requestFocus() } }
+                        wrap
+                    },
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
                     items(shown.size, key = { shown[it].key }) { i ->
                         val ch = shown[i]
                         val prog = remember2(epg, now, ch.key) { Iptv.now(ch, now) }
                         val playing = ch.key == cur
-                        val mod = if (playing) Modifier.focusRequester(focus) else Modifier
+                        val mod = (if (playing) Modifier.focusRequester(focus) else Modifier)
+                            .then(if (i == 0) Modifier.focusRequester(firstCh) else Modifier)
+                            .onFocusChanged { if (it.hasFocus) focusedCh = i }
                         Tile({ if (shown !== list) { list = shown; origin = panelGroup }; tune(i) }, mod.fillMaxWidth(), radius = 8) {
                             Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("${i + 1}", color = Dim, fontSize = 12.sp, modifier = Modifier.width(34.dp))
