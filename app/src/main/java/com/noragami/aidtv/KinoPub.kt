@@ -112,6 +112,7 @@ object KinoPub {
         }
         saveTokens(j)
         runCatching { post("/v1/device/notify", "title" to "Аид ТВ", "hardware" to android.os.Build.MODEL, "software" to "Android ${android.os.Build.VERSION.RELEASE}") }
+        deviceSynced = false
         true
     }
 
@@ -264,6 +265,52 @@ object KinoPub {
         }.onFailure { Log.w(TAG, "marktime: ${it.message}") }
         Unit
     }
+
+    @Volatile private var deviceSynced = false
+
+    /**
+     * kino.pub отдаёт 4K, HEVC и HDR только устройствам, у которых это включено в настройках
+     * (kinoapi.com/api_device.html). Включаем то, что телевизор действительно тянет, — раз за запуск.
+     */
+    suspend fun syncDevice() = io {
+        if (deviceSynced || !loggedIn) return@io
+        runCatching {
+            val dev = get("/v1/device/info").getJSONObject("device")
+            val id = dev.getInt("id")
+            val cur = dev.optJSONObject("settings") ?: JSONObject()
+            fun on(k: String): Boolean {
+                val v = cur.optJSONObject(k)?.opt("value") ?: cur.opt(k)
+                return v == true || v == 1 || v == "1" || v == "true"
+            }
+            val want = linkedMapOf("supportHevc" to hevcSupported, "support4k" to uhdSupported, "supportHdr" to hdrSupported)
+            Log.i(TAG, "устройство $id: " + want.entries.joinToString { (k, can) -> "$k=${on(k)} (тянет: $can)" })
+            val change = want.filter { (k, can) -> can && !on(k) }.keys
+            if (change.isNotEmpty()) {
+                post("/v1/device/$id/settings", *change.map { it to "1" }.toTypedArray())
+                Log.i(TAG, "включил в kino.pub: $change")
+            }
+            deviceSynced = true
+        }.onFailure { Log.w(TAG, "настройки устройства: ${it.message}") }
+        Unit
+    }
+
+    /** Декодер HEVC тянет 3840×2160 и экран умеет 4K. */
+    private val uhdSupported by lazy {
+        val decoder = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { c ->
+            !c.isEncoder && c.supportedTypes.any { it.equals("video/hevc", true) } && runCatching {
+                c.getCapabilitiesForType("video/hevc").videoCapabilities.isSizeSupported(3840, 2160)
+            }.getOrDefault(false)
+        }
+        decoder && display()?.supportedModes?.any { maxOf(it.physicalWidth, it.physicalHeight) >= 3840 } == true
+    }
+
+    /** Экран показывает HDR, а декодер — HEVC (10 бит). */
+    @Suppress("DEPRECATION")
+    private val hdrSupported by lazy { hevcSupported && display()?.hdrCapabilities?.supportedHdrTypes?.isNotEmpty() == true }
+
+    private fun display() = runCatching {
+        (ctx.getSystemService(Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager).getDisplay(android.view.Display.DEFAULT_DISPLAY)
+    }.getOrNull()
 
     private val hevcSupported by lazy {
         MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { c ->

@@ -79,6 +79,7 @@ object KinoStore {
         if (!KinoPub.loggedIn) { rows.value = null; return }
         if (!force && rows.value != null && System.currentTimeMillis() - loadedAt < 10 * 60_000) return
         try {
+            KinoPub.syncDevice()   // включить 4K/HEVC/HDR для этого устройства, если ещё не
             val watching = KinoPub.watching()
             val hot = runCatching { KinoPub.hot("movie") }.getOrDefault(emptyList())
             val movies = runCatching { KinoPub.fresh("movie") }.getOrDefault(emptyList())
