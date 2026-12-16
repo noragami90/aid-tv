@@ -71,7 +71,11 @@ object AidEvents {
     private fun connect() {
         if (!running) return
         _link.value = Link.CONNECTING
-        val req = Request.Builder().url("ws://$host/api/events?client=tv&name=" + java.net.URLEncoder.encode(android.os.Build.MODEL, "UTF-8")).build()
+        // tv=1 — приложение на самом телевизоре (не планшет): Аиду так виднее, включён ли телевизор
+        val isTv = android.content.res.Resources.getSystem().configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_TYPE_MASK == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+        val req = Request.Builder().url("ws://$host/api/events?client=tv&name=" + java.net.URLEncoder.encode(android.os.Build.MODEL, "UTF-8") +
+            (if (isTv) "&tv=1" else "")).build()
         ws = http.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 retryMs = 1000L
