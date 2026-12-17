@@ -132,6 +132,7 @@ class HomeState {
     var homeKey by mutableIntStateOf(0)   // растёт на каждое нажатие «Домой» на пульте
     var railOpen by mutableStateOf(false) // фокус в меню слева
     var inHeroRow by mutableStateOf(false) // фокус в первом ряду главной
+    var covered by mutableStateOf(false)   // поверх открыта карточка фильма или другой экран
     val settingsReq = FocusRequester() // «Настройки» в меню — сюда фокус после закрытия панели настроек
     val railReq = List(TABS.size) { FocusRequester() }
     val heroReq = FocusRequester()        // первая карточка первого ряда
@@ -250,8 +251,8 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
     }
     val hi = state.hero.mod(heroes.size)
     // пока фокус не в первом ряду, фон листается сам каждые 8 с (в первом ряду листает сам ряд — HeroRow)
-    LaunchedEffect(hi, heroes.size, state.tab, state.inHeroRow) {
-        if (state.tab == 1 && !state.inHeroRow && heroes.size > 1) { delay(8_000); state.hero = hi + 1 }
+    LaunchedEffect(hi, heroes.size, state.tab, state.inHeroRow, state.covered) {
+        if (state.tab == 1 && !state.inHeroRow && !state.covered && heroes.size > 1) { delay(8_000); state.hero = hi + 1 }
     }
     // «Назад»: из содержимого — в меню слева; из меню — на «Главную»
     BackHandler {

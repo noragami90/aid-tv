@@ -36,6 +36,12 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.key
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.rememberScrollState
@@ -103,6 +109,7 @@ class MainActivity : ComponentActivity() {
         return WebRemote.handle(event) || super.dispatchKeyEvent(event)
     }
 
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AidOverlayService.start(this)
@@ -124,17 +131,31 @@ class MainActivity : ComponentActivity() {
                 // стек экранов поверх главной: карточка фильма → похожий → …
                 val stack = remember { mutableStateListOf<Screen>() }
                 // «Домой» на пульте: закрыть всё поверх главной и встать на вкладку «Главная»
+                // плитка главной, с которой открыли карточку фильма, — на неё вернёмся по «Назад»
+                val backTo = remember { arrayOfNulls<FocusRequester>(1) }
                 LaunchedEffect(homePresses) {
                     if (homePresses == 0) return@LaunchedEffect
-                    stack.clear(); home.tab = 1; home.homeKey++
+                    backTo[0] = null; stack.clear(); home.tab = 1; home.homeKey++
                 }
                 val top = stack.lastOrNull()
+                SideEffect { home.covered = top != null }
+                LaunchedEffect(top) {
+                    val b = backTo[0]
+                    if (top == null && b != null) { backTo[0] = null; delay(60); runCatching { b.requestFocus() } }
+                }
                 Box(Modifier.fillMaxSize().background(Bg)) {
                     when (top) {
-                        // настройки — панелью справа поверх главной, как в Алиса ТВ
-                        null, Screen.Settings -> {
+                        // настройки — панелью справа поверх главной, как в Алиса ТВ; карточка фильма — поверх неё же:
+                        // главная остаётся под ней целиком, и после «Назад» ряды, прокрутка и фокус на месте
+                        null, Screen.Settings, is Screen.Details -> {
                             HomeScreen(home, onSettings = { stack += Screen.Settings }, onLogin = { stack += Screen.Login }, onYoutube = { stack += Screen.YtLogin }, onNetflix = { stack += Screen.NfLogin },
-                                onPlex = { stack += Screen.PlexLogin }, onEditApps = { stack += Screen.AppsEdit }, onOpen = { stack += Screen.Details(it) })
+                                onPlex = { stack += Screen.PlexLogin }, onEditApps = { stack += Screen.AppsEdit },
+                                onOpen = { backTo[0] = LastFocus.req; stack += Screen.Details(it) })
+                            if (top is Screen.Details) Box(
+                                Modifier.fillMaxSize().background(Bg).tap {}
+                                    // фокус не проваливается на спрятанную главную
+                                    .focusProperties { exit = { FocusRequester.Cancel } }.focusGroup(),
+                            ) { key(top.item.key, stack.size) { DetailsScreen(top.item) { stack += Screen.Details(it) } } }
                             if (top == Screen.Settings) SettingsScreen(
                                 onBack = { runCatching { home.settingsReq.requestFocus() }; stack.removeLastOrNull() },
                                 onLogin = { stack += Screen.Login }, onYoutube = { stack += Screen.YtLogin }, onNetflix = { stack += Screen.NfLogin },
@@ -145,7 +166,6 @@ class MainActivity : ComponentActivity() {
                         Screen.YtLogin -> YtLoginScreen(onDone = { stack.clear() })
                         Screen.NfLogin -> NetflixLoginScreen(onDone = { stack.clear() })
                         Screen.AppsEdit -> AppsEditScreen()
-                        is Screen.Details -> key(top.item.key, stack.size) { DetailsScreen(top.item) { stack += Screen.Details(it) } }
                     }
                 }
                 BackHandler(enabled = top != null) { stack.removeLastOrNull() }
@@ -176,6 +196,9 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** Последняя плитка в фокусе — чтобы после «Назад» из карточки фильма вернуться именно на неё. */
+object LastFocus { var req: FocusRequester? = null }
+
 @Composable
 fun Panel(modifier: Modifier, content: @Composable () -> Unit) {
     Column(modifier.clip(RoundedCornerShape(18.dp)).background(Surf).padding(horizontal = 26.dp, vertical = 22.dp)) { content() }
@@ -193,9 +216,10 @@ fun RowTitle(text: String) = Text(text, color = Mute, fontSize = 16.sp)
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun Tile(onClick: () -> Unit, modifier: Modifier = Modifier, radius: Int = 12, scale: Float = 1.1f, content: @Composable () -> Unit) {
+    val me = remember { FocusRequester() }
     Surface(
         onClick = onClick,
-        modifier = modifier.tap(onClick),
+        modifier = modifier.focusRequester(me).onFocusChanged { if (it.isFocused) LastFocus.req = me }.tap(onClick),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(radius.dp)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Surf, contentColor = Ink, focusedContainerColor = Surf2, focusedContentColor = Ink),
