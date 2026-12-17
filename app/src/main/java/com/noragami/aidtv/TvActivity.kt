@@ -86,6 +86,8 @@ class TvActivity : ComponentActivity() {
     private var panelGroupOf = ""
     private var guideFor by mutableStateOf<Triple<List<TvChannel>, Int, String>?>(null) // программа другого канала (из панели); null — текущего
     private var guideFromChannels = false
+    private var panelGroup by mutableStateOf("")          // категория, открытая в панели каналов
+    private var catsFocused = false                       // фокус в колонке категорий (а не в каналах)
     private var attempts = 0                              // попыток переподключиться подряд
     private var retry: kotlinx.coroutines.Job? = null
     private var stuckSince = 0L                           // с какого момента картинка не идёт
@@ -224,7 +226,7 @@ class TvActivity : ComponentActivity() {
         }
     }
 
-    private fun openChannels() { panelFocused = null; channels = true; guide = false; overlay = false }
+    private fun openChannels() { panelFocused = null; panelGroup = origin; catsFocused = false; channels = true; guide = false; overlay = false }
     private fun openGuide(target: Triple<List<TvChannel>, Int, String>? = null, fromChannels: Boolean = false) {
         guideFor = target; guideFromChannels = fromChannels; guide = true; channels = false; overlay = false
     }
@@ -324,7 +326,7 @@ class TvActivity : ComponentActivity() {
             buildList { progs.forEachIndexed { i, p -> if (i == 0 || day(progs[i - 1].start) != day(p.start)) add(-1 - i); add(i) } }
         }
         val start = rows.indexOf(curIdx).coerceAtLeast(0)
-        val state = androidx.compose.foundation.lazy.rememberLazyListState(start)
+        val state = androidx.compose.foundation.lazy.rememberLazyListState((start - 2).coerceAtLeast(0))
         val focus = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
         LaunchedEffect(Unit) { delay(120); runCatching { focus.requestFocus() } }
         fun play(p: Prog, live: Boolean) {
@@ -342,11 +344,11 @@ class TvActivity : ComponentActivity() {
                     color = Mute, fontSize = 10.sp, modifier = Modifier.padding(top = 10.dp))
             }
             if (progs.isEmpty()) Text("Программы передач нет", color = Mute, fontSize = 15.sp, modifier = Modifier.align(Alignment.Center))
-            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides CenterScroll) {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides KeepVisible) {
                 androidx.compose.foundation.lazy.LazyColumn(state = state,
                     modifier = Modifier.fillMaxHeight().padding(start = 250.dp, end = 40.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 200.dp, bottom = 240.dp)) {
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 24.dp, bottom = 40.dp)) {
                     items(rows.size, key = { rows[it] }) { r ->
                         val i = rows[r]
                         if (i < 0) {
@@ -383,9 +385,9 @@ class TvActivity : ComponentActivity() {
     }
 
     /**
-     * Каналы поверх эфира — как в Алиса ТВ: колонка справа, эфир остаётся виден. Все каналы подряд,
-     * разделы — заголовками в списке. В строке номер, круглое лого, что идёт, кадр и «Ещё N мин».
-     * «Вправо» — программа канала в фокусе, OK — переключиться.
+     * Каналы поверх эфира — справа, эфир остаётся виден. Слева в панели — категории: наведение сразу
+     * показывает каналы категории; «вправо» — к каналам. В строке канала номер, круглое лого, что идёт,
+     * кадр и «Ещё N мин». «Вправо» на канале — его программа, OK — переключиться, «влево» — к категориям.
      */
     @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
     @androidx.compose.runtime.Composable
@@ -394,73 +396,95 @@ class TvActivity : ComponentActivity() {
         val epg by Iptv.epg.collectAsState()
         val all by Iptv.channels.collectAsState()
         val numbers = androidx.compose.runtime.remember(all) { channelsIn(this, all, "Все").withIndex().associate { it.value.key to it.index + 1 } }
-        // разделы: откуда включили (если не из «Каналов»), недавние, дальше категории плейлиста
-        val sections = androidx.compose.runtime.remember(all) {
-            buildList {
-                if (origin == HERE) add(HERE to list)
-                channelsIn(this@TvActivity, all, "Недавние").takeIf { it.isNotEmpty() }?.let { add("Недавние" to it) }
-                channelGroups(all).drop(2).forEach { g -> channelsIn(this@TvActivity, all, g).takeIf { it.isNotEmpty() }?.let { add(g to it) } }
-            }
-        }
-        // строки: заголовок раздела (ch = -1) или канал
-        val rows = androidx.compose.runtime.remember(sections) {
-            buildList { sections.forEachIndexed { si, (_, l) -> add(si to -1); l.indices.forEach { add(si to it) } } }
+        val groups = androidx.compose.runtime.remember(all) { (if (origin == HERE) listOf(HERE) else emptyList()) + channelGroups(all) }
+        val shown = androidx.compose.runtime.remember(all, panelGroup) {
+            if (panelGroup == origin) list else channelsIn(this@TvActivity, all, panelGroup)
         }
         val cur = list.getOrNull(index)
         // вернулись из программы канала — фокус на том же канале, иначе на том, что идёт
-        val back = panelFocused
-        val aim = back ?: cur
-        val home = sections.indexOfFirst { it.first == (if (back != null) panelGroupOf else origin) }.takeIf { it >= 0 }
-            ?: sections.indexOfFirst { s -> s.first != "Недавние" && s.second.any { it.key == aim?.key } }
-        val start = rows.indexOfFirst { (si, i) -> si == home && i >= 0 && sections[si].second[i].key == aim?.key }.coerceAtLeast(0)
-        val state = androidx.compose.foundation.lazy.rememberLazyListState(start)
+        val aim = panelFocused ?: cur
+        val target = shown.indexOfFirst { it.key == aim?.key }.coerceAtLeast(0)
+        // список сразу стоит на месте: канал в фокусе — вторым-третьим сверху, ничего не едет
+        val state = androidx.compose.foundation.lazy.rememberLazyListState((target - 2).coerceAtLeast(0))
+        LaunchedEffect(panelGroup) { state.scrollToItem((target - 2).coerceAtLeast(0)) }
         val focus = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
         val firstCh = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
+        val groupFocus = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
         val scope = androidx.compose.runtime.rememberCoroutineScope()
-        var focusedRow by androidx.compose.runtime.remember { mutableIntStateOf(-1) }
-        LaunchedEffect(Unit) { delay(120); runCatching { focus.requestFocus() } }
-        Box(Modifier.fillMaxHeight().width(620.dp)
-            .background(Brush.horizontalGradient(0f to Color.Transparent, .3f to Color.Black.copy(alpha = .62f), 1f to Color.Black.copy(alpha = .88f)))) {
-            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides CenterScroll) {
-                androidx.compose.foundation.lazy.LazyColumn(state = state,
-                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(450.dp).padding(end = 30.dp)
+        var focusedCh by androidx.compose.runtime.remember { mutableIntStateOf(-1) }
+        LaunchedEffect(Unit) { delay(120); runCatching { focus.requestFocus() }.onFailure { runCatching { groupFocus.requestFocus() } } }
+        val gs = androidx.compose.runtime.remember(groups) { androidx.compose.foundation.lazy.LazyListState((groups.indexOf(panelGroup) - 2).coerceAtLeast(0)) }
+        Box(Modifier.fillMaxHeight().width(780.dp)
+            .background(Brush.horizontalGradient(0f to Color.Transparent, .22f to Color.Black.copy(alpha = .66f), 1f to Color.Black.copy(alpha = .9f)))) {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides KeepVisible) {
+                Row(Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(end = 26.dp, top = 26.dp)) {
+                    // категории
+                    Column(Modifier.width(170.dp).onFocusChanged { catsFocused = it.hasFocus }
                         .onPreviewKeyEvent { e ->
-                            // «вниз» с последнего канала — по кругу к первому
-                            val wrap = e.key == androidx.compose.ui.input.key.Key.DirectionDown &&
-                                e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && focusedRow == rows.lastIndex
-                            if (wrap) scope.launch { state.scrollToItem(0); delay(60); runCatching { firstCh.requestFocus() } }
-                            wrap
-                        },
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 200.dp, bottom = 240.dp)) {
-                    items(rows.size, key = { val (si, i) = rows[it]; "$si:$i" }) { r ->
-                        val (si, i) = rows[r]
-                        val (g, l) = sections[si]
-                        if (i < 0) {
-                            Text(g, color = Ink, fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                                modifier = Modifier.padding(start = 12.dp, top = 16.dp, bottom = 4.dp))
-                            return@items
+                            val right = e.key == androidx.compose.ui.input.key.Key.DirectionRight && e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown
+                            if (right) runCatching { focus.requestFocus() }.onFailure { runCatching { firstCh.requestFocus() } }
+                            right
+                        }) {
+                        Text("Категории", color = Mute, fontSize = 11.sp, modifier = Modifier.padding(start = 12.dp, bottom = 8.dp))
+                        androidx.compose.foundation.lazy.LazyColumn(state = gs, verticalArrangement = Arrangement.spacedBy(1.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 30.dp)) {
+                            items(groups.size, key = { groups[it] }) { i ->
+                                val g = groups[i]
+                                CatRow(g, g == panelGroup, (if (g == panelGroup) Modifier.focusRequester(groupFocus) else Modifier)
+                                    .onFocusChanged { if (it.isFocused) panelGroup = g }) { panelGroup = g; runCatching { focus.requestFocus() } }
+                            }
                         }
-                        val ch = l[i]
-                        val prog = remember2(epg, now, ch.key) { Iptv.now(ch, now) }
-                        val playing = ch.key == cur?.key
-                        var f by androidx.compose.runtime.remember { mutableStateOf(false) }
-                        val mod = (if (r == start) Modifier.focusRequester(focus) else Modifier)
-                            .then(if (r == 1) Modifier.focusRequester(firstCh) else Modifier)
-                            .onFocusChanged { if (it.hasFocus) { focusedRow = r; panelFocused = ch; panelList = l; panelGroupOf = g }; f = it.hasFocus }
-                        PanelRow({ list = l; origin = g; tune(i) }, mod) {
-                            Row(Modifier.padding(start = 8.dp, end = 6.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("${numbers[ch.key] ?: (i + 1)}", color = Mute, fontSize = 9.sp, modifier = Modifier.width(26.dp))
-                                TvRoundLogo(ch, 34)
-                                Spacer(Modifier.width(11.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(ch.name, color = if (playing) Accent else Mute, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(prog?.title ?: "Нет программы", color = Ink, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                        lineHeight = 16.sp)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    // каналы категории
+                    Column(Modifier.width(450.dp)) {
+                        Row(Modifier.padding(start = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
+                            Text(panelGroup, color = Ink, fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            Text("  ${shown.size}", color = Mute, fontSize = 11.sp)
+                        }
+                        if (shown.isEmpty()) Text(if (panelGroup == "Недавние") "Здесь появятся каналы, которые вы включали" else "Здесь пусто",
+                            color = Mute, fontSize = 13.sp, modifier = Modifier.padding(start = 12.dp, top = 8.dp))
+                        androidx.compose.foundation.lazy.LazyColumn(state = state,
+                            modifier = Modifier.onPreviewKeyEvent { e ->
+                                if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                when (e.key) {
+                                    // «влево» — к категориям, на выбранную
+                                    androidx.compose.ui.input.key.Key.DirectionLeft -> runCatching { groupFocus.requestFocus() }.isSuccess
+                                    // «вниз» с последнего канала — по кругу к первому
+                                    androidx.compose.ui.input.key.Key.DirectionDown -> {
+                                        val wrap = shown.size > 1 && focusedCh == shown.lastIndex
+                                        if (wrap) scope.launch { state.scrollToItem(0); delay(60); runCatching { firstCh.requestFocus() } }
+                                        wrap
+                                    }
+                                    else -> false
                                 }
-                                Spacer(Modifier.width(10.dp))
-                                if (prog != null) ProgThumb(ch, prog, remainText(prog, now)) else Spacer(Modifier.width(96.dp))
-                                Text("›", color = if (f) Ink else Color.Transparent, fontSize = 20.sp, modifier = Modifier.padding(start = 6.dp))
+                            },
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 30.dp)) {
+                            items(shown.size, key = { shown[it].key }) { i ->
+                                val ch = shown[i]
+                                val prog = remember2(epg, now, ch.key) { Iptv.now(ch, now) }
+                                val playing = ch.key == cur?.key
+                                var f by androidx.compose.runtime.remember { mutableStateOf(false) }
+                                val mod = (if (i == target) Modifier.focusRequester(focus) else Modifier)
+                                    .then(if (i == 0) Modifier.focusRequester(firstCh) else Modifier)
+                                    .onFocusChanged { if (it.hasFocus) { focusedCh = i; panelFocused = ch; panelList = shown; panelGroupOf = panelGroup }; f = it.hasFocus }
+                                PanelRow({ if (shown !== list) { list = shown; origin = panelGroup }; tune(i) }, mod) {
+                                    Row(Modifier.padding(start = 8.dp, end = 6.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text("${numbers[ch.key] ?: (i + 1)}", color = Mute, fontSize = 9.sp, modifier = Modifier.width(26.dp))
+                                        TvRoundLogo(ch, 34)
+                                        Spacer(Modifier.width(11.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(ch.name, color = if (playing) Accent else Mute, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(prog?.title ?: "Нет программы", color = Ink, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                                lineHeight = 16.sp)
+                                        }
+                                        Spacer(Modifier.width(10.dp))
+                                        if (prog != null) ProgThumb(ch, prog, remainText(prog, now)) else Spacer(Modifier.width(96.dp))
+                                        Text("›", color = if (f) Ink else Color.Transparent, fontSize = 20.sp, modifier = Modifier.padding(start = 6.dp))
+                                    }
+                                }
                             }
                         }
                     }
@@ -477,12 +501,13 @@ class TvActivity : ComponentActivity() {
                 if (down) { guide = false; if (guideFromChannels) channels = true }
                 return true
             }
-            if (channels && (e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_DPAD_LEFT)) {
+            // «Назад» или «влево» с колонки категорий — закрыть
+            if (channels && (e.keyCode == KeyEvent.KEYCODE_BACK || (catsFocused && e.keyCode == KeyEvent.KEYCODE_DPAD_LEFT))) {
                 if (down) channels = false
                 return true
             }
             // «вправо» на канале в панели — его программа
-            if (channels && e.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            if (channels && !catsFocused && e.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
                 if (down) panelFocused?.let { c ->
                     val i = panelList.indexOfFirst { it.key == c.key }
                     if (i >= 0) openGuide(Triple(panelList, i, panelGroupOf), fromChannels = true)
@@ -624,14 +649,42 @@ private fun duration(p: Prog): String {
     return when { m < 60 -> "$m мин"; m % 60 == 0L -> "${m / 60} ч"; else -> "${m / 60} ч ${m % 60} мин" }
 }
 
-/** Список в панели листается так, что строка в фокусе стоит посередине, — как в Алиса ТВ. */
+/**
+ * Списки в панелях листаются только когда строка в фокусе подходит к краю (с запасом в пару строк),
+ * а при открытии стоят на месте — ничего не едет вверх.
+ */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private object CenterScroll : androidx.compose.foundation.gestures.BringIntoViewSpec {
+private object KeepVisible : androidx.compose.foundation.gestures.BringIntoViewSpec {
     @Suppress("OVERRIDE_DEPRECATION")
     override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> =
         androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow)
-    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
-        offset + size / 2 - containerSize / 2
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val margin = (size * 1.2f).coerceAtMost(containerSize / 4)
+        return when {
+            offset < margin -> offset - margin
+            offset + size > containerSize - margin -> offset + size - (containerSize - margin)
+            else -> 0f
+        }.let { d -> if (offset >= 0 && offset + size <= containerSize && kotlin.math.abs(d) < 1f) 0f else d }
+    }
+}
+
+/** Категория в панели каналов: выбранная — цветом акцента, в фокусе — белая плашка. */
+@OptIn(androidx.tv.material3.ExperimentalTvMaterial3Api::class)
+@androidx.compose.runtime.Composable
+private fun CatRow(text: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    androidx.tv.material3.Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth().tap(onClick),
+        shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
+        colors = androidx.tv.material3.ClickableSurfaceDefaults.colors(
+            containerColor = Color.Transparent, contentColor = if (on) Accent else Ink.copy(alpha = .85f),
+            focusedContainerColor = Ink, focusedContentColor = Bg),
+        scale = androidx.tv.material3.ClickableSurfaceDefaults.scale(focusedScale = 1f),
+    ) {
+        Text(text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            fontWeight = if (on) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+    }
 }
 
 private val dayFmt = java.text.SimpleDateFormat("EEEE, d MMMM", java.util.Locale("ru"))
