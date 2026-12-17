@@ -254,8 +254,10 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
     LaunchedEffect(hi, heroes.size, state.tab, state.inHeroRow, state.covered) {
         if (state.tab == 1 && !state.inHeroRow && !state.covered && heroes.size > 1) { delay(8_000); state.hero = hi + 1 }
     }
-    // «Назад»: из содержимого — в меню слева; из меню — на «Главную»
-    BackHandler {
+    // «Назад»: из содержимого — в меню слева; из меню — на «Главную».
+    // Пока поверх открыта карточка фильма или настройки — «Назад» не наш: главная могла собраться заново
+    // (после входа в Netflix и т. п.), и тогда её обработчик перехватывал бы «Назад» у карточки.
+    BackHandler(enabled = !state.covered) {
         if (!state.railOpen) runCatching { state.railReq[state.tab].requestFocus() }
         else if (state.tab != 1) { state.tab = 1; runCatching { state.railReq[1].requestFocus() } }
     }
