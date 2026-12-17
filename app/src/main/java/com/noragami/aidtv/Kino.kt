@@ -108,16 +108,22 @@ fun itemMeta(it: KpItem): List<String> = listOfNotNull(
 
 @Composable
 fun KpPosterCard(it: KpItem, onClick: () -> Unit) {
-    Tile(onClick, Modifier.width(110.dp).height(165.dp), radius = 8) {
-        Box(Modifier.fillMaxSize().background(Surf2)) {
-            AsyncImage(it.poster, it.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    Column(Modifier.width(110.dp)) {
+        Tile(onClick, Modifier.width(110.dp).height(165.dp), radius = 10) {
+            Box(Modifier.fillMaxSize().background(Surf2)) {
+                AsyncImage(it.poster, it.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
         }
+        // под постером — оценка и год, как в Алиса ТВ
+        val sub = listOfNotNull(it.rating.takeIf { r -> r > 0 }?.let { r -> "★ " + "%.1f".format(r).replace('.', ',') },
+            it.year.takeIf { y -> y > 0 }?.toString()).joinToString(" · ")
+        if (sub.isNotBlank()) Text(sub, color = Mute, fontSize = 10.sp, maxLines = 1, modifier = Modifier.padding(start = 2.dp, top = 7.dp))
     }
 }
 
 @Composable
 fun KpWideCard(it: KpItem, onClick: () -> Unit) {
-    Tile(onClick, Modifier.width(200.dp).height(112.dp), radius = 8) {
+    Tile(onClick, Modifier.width(200.dp).height(112.dp), radius = 10) {
         Box(Modifier.fillMaxSize().background(Surf2), contentAlignment = Alignment.BottomStart) {
             AsyncImage(it.wide.ifBlank { it.poster }, it.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             Column(
@@ -206,16 +212,16 @@ fun DetailsScreen(item: KpItem, onOpen: (KpItem) -> Unit) {
     androidx.lifecycle.compose.LifecycleResumeEffect(item.key) { reload++; onPauseOrDispose { } }
     val it = details?.item ?: item
     Box(Modifier.fillMaxSize().background(Bg)) {
-        Box(Modifier.fillMaxWidth().fillMaxHeight(.78f)) {
-            AsyncImage(it.wide.ifBlank { it.poster }, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = .55f)
-            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Bg, .45f to Bg.copy(alpha = .75f), 1f to Bg.copy(alpha = 0f))))
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.5f to Bg.copy(alpha = 0f), 1f to Bg)))
+        Box(Modifier.fillMaxSize()) {
+            AsyncImage(it.wide.ifBlank { it.poster }, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = .85f)
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Bg.copy(alpha = .96f), .42f to Bg.copy(alpha = .7f), .75f to Bg.copy(alpha = .05f), 1f to Bg.copy(alpha = 0f))))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.45f to Bg.copy(alpha = 0f), .85f to Bg.copy(alpha = .9f), 1f to Bg)))
         }
         LazyColumn(contentPadding = PaddingValues(top = 56.dp, bottom = 40.dp)) {
             item {
                 Column(Modifier.padding(start = 48.dp, end = 48.dp).width(520.dp)) {
                     Text((sourceName(it) + if (it.isSerial) " · сериал" else " · фильм").uppercase(), color = Accent, fontSize = 10.sp, letterSpacing = 1.4.sp)
-                    Text(it.title, color = Ink, fontSize = 36.sp, lineHeight = 39.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
+                    Text(it.title, color = Color.White, fontSize = 40.sp, lineHeight = 43.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                     if (it.original.isNotBlank()) Text(it.original, color = Mute, fontSize = 14.sp, maxLines = 1)
                     Row(Modifier.padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -312,7 +318,7 @@ fun Pill(text: String, on: Boolean, onClick: () -> Unit) {
 @Composable
 fun EpisodeCard(v: KpVideo, onClick: () -> Unit) {
     Column(Modifier.width(176.dp)) {
-        Tile(onClick, Modifier.width(176.dp).height(99.dp), radius = 8) {
+        Tile(onClick, Modifier.width(176.dp).height(99.dp), radius = 10) {
             Box(Modifier.fillMaxSize().background(Surf2), contentAlignment = Alignment.BottomStart) {
                 AsyncImage(v.thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 val p = when { v.watched -> 1f; v.duration > 0 -> v.time.toFloat() / v.duration; else -> 0f }
@@ -432,7 +438,7 @@ fun PosterGrid(items: List<KpItem>, grid: androidx.compose.foundation.lazy.grid.
 }
 
 @Composable
-fun SearchScreen(onOpen: (KpItem) -> Unit) {
+fun SearchScreen(onOpen: (KpItem) -> Unit, autoFocus: Boolean = true) {
     var q by remember { mutableStateOf("") }
     var found by remember { mutableStateOf(emptyList<KpItem>()) }
     var status by remember { mutableStateOf("") }
@@ -464,7 +470,8 @@ fun SearchScreen(onOpen: (KpItem) -> Unit) {
         if (status.isNotBlank()) Text(status, color = Mute, fontSize = 14.sp, modifier = Modifier.padding(start = 48.dp, top = 14.dp))
         PosterGrid(found, grid, onOpen)
     }
-    LaunchedEffect(Unit) { runCatching { field.requestFocus() } }
+    // из меню слева вкладка открывается без клавиатуры — фокус остаётся в меню
+    LaunchedEffect(Unit) { if (autoFocus) runCatching { field.requestFocus() } }
 }
 
 @Composable
@@ -495,7 +502,7 @@ fun ago(unix: Long): String {
 fun HistoryCard(h: KpHistory, onClick: () -> Unit) {
     val v = h.video
     Column(Modifier.width(200.dp)) {
-        Tile(onClick, Modifier.width(200.dp).height(112.dp), radius = 8) {
+        Tile(onClick, Modifier.width(200.dp).height(112.dp), radius = 10) {
             Box(Modifier.fillMaxSize().background(Surf2), contentAlignment = Alignment.BottomStart) {
                 AsyncImage(v.thumb.ifBlank { h.item.wide.ifBlank { h.item.poster } }, h.item.title,
                     Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

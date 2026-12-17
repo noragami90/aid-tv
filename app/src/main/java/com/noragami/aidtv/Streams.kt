@@ -276,7 +276,7 @@ object Netflix {
 
 @Composable
 fun NetflixCard(r: NfRecent, onClick: () -> Unit) {
-    Tile(onClick, Modifier.width(200.dp).height(112.dp), radius = 8) {
+    Tile(onClick, Modifier.width(200.dp).height(112.dp), radius = 10) {
         Box(Modifier.fillMaxSize().background(Surf2), contentAlignment = Alignment.BottomStart) {
             if (r.image.isNotBlank()) AsyncImage(r.image, r.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             Column(
@@ -297,7 +297,7 @@ fun NetflixCard(r: NfRecent, onClick: () -> Unit) {
 /** Карточка «Подключить …» в ряду на главной. */
 @Composable
 fun ConnectCard(title: String, hint: String, onClick: () -> Unit) {
-    Tile(onClick, Modifier.width(200.dp).height(112.dp), radius = 8) {
+    Tile(onClick, Modifier.width(200.dp).height(112.dp), radius = 10) {
         Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.Center) {
             Text(title, color = Ink, fontSize = 13.sp)
             Text(hint, color = Mute, fontSize = 9.5.sp, modifier = Modifier.padding(top = 4.dp))
@@ -599,7 +599,7 @@ object YouTube {
 
 @Composable
 fun YtCard(v: YtVideo, onClick: () -> Unit) {
-    Tile(onClick, Modifier.width(200.dp).height(112.dp), radius = 8) {
+    Tile(onClick, Modifier.width(200.dp).height(112.dp), radius = 10) {
         Box(Modifier.fillMaxSize().background(Surf2), contentAlignment = Alignment.BottomStart) {
             AsyncImage(v.thumb, v.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             Column(
@@ -617,7 +617,7 @@ fun YtCard(v: YtVideo, onClick: () -> Unit) {
 /** Карточка-приглашение «Подключить YouTube» в ряду на главной. */
 @Composable
 fun YtConnectCard(onClick: () -> Unit) {
-    Tile(onClick, Modifier.width(200.dp).height(112.dp), radius = 8) {
+    Tile(onClick, Modifier.width(200.dp).height(112.dp), radius = 10) {
         Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.Center) {
             Text("Подключить YouTube", color = Ink, fontSize = 13.sp)
             Text("Вход по коду — и здесь появится новое из ваших подписок", color = Mute, fontSize = 9.5.sp, modifier = Modifier.padding(top = 4.dp))

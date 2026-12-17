@@ -59,7 +59,7 @@ object HomeApps {
 /** Плитка в конце ряда «Приложения»: открывает редактор. */
 @Composable
 fun EditAppsCard(onClick: () -> Unit) {
-    Tile(onClick, Modifier.width(150.dp).height(84.dp), radius = 8) {
+    Tile(onClick, Modifier.width(150.dp).height(84.dp), radius = 10) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text("Изменить", color = Mute, fontSize = 12.sp)
         }

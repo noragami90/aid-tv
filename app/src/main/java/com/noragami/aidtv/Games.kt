@@ -99,7 +99,7 @@ fun GamesScreen(first: FocusRequester = remember { FocusRequester() }) {
 
 @Composable
 private fun GameTile(g: GameCard, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Tile(onClick, modifier.width(200.dp).height(112.dp), radius = 8) {
+    Tile(onClick, modifier.width(200.dp).height(112.dp), radius = 10) {
         Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.Top) {
             Text(g.icon, fontSize = 24.sp)
             Spacer(Modifier.height(8.dp))

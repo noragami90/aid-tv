@@ -69,7 +69,7 @@ fun TvChannelCard(ch: TvChannel, now: Long, modifier: Modifier = Modifier, onCli
     val epg by Iptv.epg.collectAsState()
     val prog = remember(epg, now, ch.key) { Iptv.now(ch, now) }
     val art by produceState<String?>(null, prog?.title) { value = prog?.let { Iptv.art(it) } }
-    Tile(onClick, modifier.width(200.dp).height(112.dp), radius = 8) {
+    Tile(onClick, modifier.width(200.dp).height(112.dp), radius = 10) {
         art?.let {
             AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(

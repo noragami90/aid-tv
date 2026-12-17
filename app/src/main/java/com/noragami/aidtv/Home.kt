@@ -1,6 +1,19 @@
 package com.noragami.aidtv
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
@@ -89,23 +102,56 @@ import java.util.Date
 import java.util.Locale
 import androidx.compose.foundation.lazy.grid.items as gridItems
 
-// Размеры — из макета 1920×1080 (design/home.html), поделённые на 2: на ТВ 1080p это 960×540 dp.
-private val SIDE = 48.dp
+// Размеры в dp (ТВ 1080p = 960×540 dp). Меню слева — как в Алиса ТВ: значки, а в фокусе раскрывается с подписями.
+val RAIL = 60.dp
+private val SIDE = 36.dp
+private val HOME_START = RAIL + SIDE
 private val GAP = 13.dp
-private val TABS = listOf("Поиск", "Главная", "Каналы", "Фильмы", "Сериалы", "История", "Игры", "Приложения")
+private val HERO_H = 352.dp          // текст героя над первым рядом
+private val ROW1_H = 154.dp          // первый ряд: карточка в фокусе растёт до 212 dp
+val TABS = listOf("Поиск", "Главная", "Каналы", "Фильмы", "Сериалы", "История", "Игры", "Приложения")
+private val ICONS = listOf(Glyph.Search, Glyph.Home, Glyph.Tv, Glyph.Movie, Glyph.Serial, Glyph.History, Glyph.Games, Glyph.Apps)
+private val Smooth = FastOutSlowInEasing
 
 /** Что выбрано на главной — живёт дольше экрана (переживает «Назад» из карточки фильма). */
 class HomeState {
     var tab by mutableIntStateOf(1)
     var hero by mutableIntStateOf(0)
     var homeKey by mutableIntStateOf(0)   // растёт на каждое нажатие «Домой» на пульте
+    var railOpen by mutableStateOf(false) // фокус в меню слева
+    var inHeroRow by mutableStateOf(false) // фокус в первом ряду главной
+    val railReq = List(TABS.size) { FocusRequester() }
+    val heroReq = FocusRequester()        // первая карточка первого ряда
 }
 
-/** Большой баннер сверху: фильм kino.pub, приглашение войти или пример. */
+/** Большой фон и первый ряд главной: фильм kino.pub, Netflix, Plex, приглашение войти или пример. */
 data class HeroView(
     val source: String, val title: String, val meta: List<String>, val desc: String,
     val tint: Color, val image: String, val buttons: List<Pair<String, () -> Unit>>,
+    val open: () -> Unit = buttons.firstOrNull()?.second ?: {},
 )
+
+/** Ряды листаются так, что карточка в фокусе стоит на первом месте, — ряд плавно едет под ней. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+class StartScroll(private val startPx: Float) : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    @Suppress("OVERRIDE_DEPRECATION")
+    override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> = tween(340, easing = Smooth)
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = offset - startPx
+}
+
+/** Главная по вертикали: ряд в фокусе встаёт под часы; в первом ряду — наверх, к герою (это делает сам ряд). */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private class HomeScroll(private val state: HomeState, private val topPx: Float) : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    @Suppress("OVERRIDE_DEPRECATION")
+    override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> = tween(420, easing = Smooth)
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+        if (state.inHeroRow) 0f else offset - topPx
+}
+
+private suspend fun toTop(list: androidx.compose.foundation.lazy.LazyListState) {
+    if (list.firstVisibleItemIndex == 0) list.animateScrollBy(-list.firstVisibleItemScrollOffset.toFloat(), tween(420, easing = Smooth))
+    else list.animateScrollToItem(0)
+}
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -137,34 +183,35 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
     LaunchedEffect(Unit) { PlexStore.load() }
     val pxCont = px?.cont.orEmpty()
     val list = rememberLazyListState()
-    val heroFocus = remember { FocusRequester() }
+    val heroRow = rememberLazyListState()
     val gridFocus = remember { FocusRequester() }   // первая карточка «Игр» и «Приложений»
-    // «Домой» на пульте, когда Аид ТВ уже открыт: наверх «Главной», фокус на баннер
+    // «Домой» на пульте, когда Аид ТВ уже открыт: наверх «Главной», фокус на первую карточку
     LaunchedEffect(state.homeKey) {
         if (state.homeKey == 0) return@LaunchedEffect
-        list.scrollToItem(0); delay(150); runCatching { heroFocus.requestFocus() }
+        list.scrollToItem(0); heroRow.scrollToItem(0); state.hero = 0
+        delay(300); runCatching { state.heroReq.requestFocus() }
     }
     // фон-герой гаснет, когда ряды поднимаются
     val fade by remember {
         derivedStateOf {
             if (list.firstVisibleItemIndex > 0) 0f
-            else (1f - list.firstVisibleItemScrollOffset / 500f).coerceIn(0f, 1f)
+            else (1f - list.firstVisibleItemScrollOffset / 420f).coerceIn(0f, 1f)
         }
     }
     val launch = { app: TvApp -> Apps.launch(ctx, app.pkg) }
     val r = rows
-    // свежее в медиатеке Plex — тоже в баннер
+    // свежее в медиатеке Plex — тоже в герои
     val pxHeroes = px?.movies.orEmpty().filter { it.wide.isNotBlank() }.take(3).map { k ->
         HeroView("plex · недавно добавлено", k.title, itemMeta(k), k.plot, Color(0xFF8A6A4A), k.wide,
-            listOf("▶  Смотреть" to { scope.launch { playNow(ctx, k) }; Unit }, "Подробнее" to { onOpen(k) }))
+            listOf("▶  Смотреть" to { scope.launch { playNow(ctx, k) }; Unit }), open = { onOpen(k) })
     }
     val heroes: List<HeroView> = when {
         r != null -> {
             // «горячее» kino.pub иногда приходит пустым — тогда берём новые фильмы, а не висим на «Загружаю…»
             val (label, src) = if (r.hot.isNotEmpty()) "kino.pub · горячее" to r.hot else "kino.pub · новые фильмы" to r.movies
-            val kp = src.take(4).map { k ->
+            val kp = src.take(6).map { k ->
                 HeroView(label, k.title, itemMeta(k), k.plot, Accent, k.wide.ifBlank { k.poster },
-                    listOf("▶  Смотреть" to { scope.launch { playNow(ctx, k) }; Unit }, "Подробнее" to { onOpen(k) }))
+                    listOf("▶  Смотреть" to { scope.launch { playNow(ctx, k) }; Unit }), open = { onOpen(k) })
             }
             val nfh = nf?.heroes.orEmpty().map { x ->
                 HeroView("netflix · новинки и популярное", x.item.title, x.meta, x.desc, Color(0xFF7A2A2A), x.image,
@@ -172,7 +219,7 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
             }
             // вперемешку: kino.pub, Netflix, Plex, kino.pub, …
             mix(kp, nfh, pxHeroes).ifEmpty {
-                listOf(HeroView("kino.pub", "Подборка пуста", emptyList(), "kino.pub не прислал новинок — попробуйте обновить.",
+                listOf(HeroView("kino.pub", "Подборка пуста", emptyList(), "kino.pub не прислал новинок — нажмите, чтобы обновить.",
                     Color(0xFF4A6A7A), "", listOf("Обновить" to { scope.launch { KinoStore.load(force = true) }; Unit })))
             }
         }
@@ -180,7 +227,7 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
             "Войдите по коду — и здесь появятся новинки и «Продолжить просмотр» kino.pub.",
             Color(0xFF4A6A7A), "", listOf("Войти" to onLogin))
         KinoPub.loggedIn && error.isNotBlank() -> listOf(HeroView("kino.pub", "Не удалось загрузить", emptyList(),
-            "kino.pub не ответил: $error", Color(0xFF6A3A4A), "", listOf("Повторить" to { scope.launch { KinoStore.load(force = true) }; Unit })))
+            "kino.pub не ответил: $error. Нажмите, чтобы повторить.", Color(0xFF6A3A4A), "", listOf("Повторить" to { scope.launch { KinoStore.load(force = true) }; Unit })))
         KinoPub.loggedIn -> listOf(HeroView("kino.pub", "Загружаю…", emptyList(), "", Color(0xFF4A6A7A), "", emptyList()))
         else -> listOf(HeroView("kino.pub", "Подключите kino.pub", emptyList(),
             "Войдите по коду — и здесь появятся ваши фильмы, сериалы и «Продолжить просмотр».",
@@ -188,123 +235,212 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
             Demo.heroes.map { d -> HeroView(d.source + " · пример", d.title, d.meta, d.desc, d.tint, "", listOf("▶  Смотреть" to { toastSoon(ctx) })) }
     }
     val hi = state.hero.mod(heroes.size)
-    // баннер листается сам каждые 8 с; нажатие влево/вправо сбрасывает отсчёт
-    LaunchedEffect(hi, heroes.size, state.tab) {
-        if (state.tab == 1 && heroes.size > 1) { delay(8_000); state.hero = hi + 1 }
+    // пока фокус не в первом ряду, фон листается сам каждые 8 с
+    LaunchedEffect(hi, heroes.size, state.tab, state.inHeroRow) {
+        if (state.tab == 1 && !state.inHeroRow && heroes.size > 1) { delay(8_000); state.hero = hi + 1 }
     }
+    // «Назад»: из содержимого — в меню слева; из меню — на «Главную»
+    BackHandler {
+        if (!state.railOpen) runCatching { state.railReq[state.tab].requestFocus() }
+        else if (state.tab != 1) { state.tab = 1; runCatching { state.railReq[1].requestFocus() } }
+    }
+    val density = LocalDensity.current
+    val colSpec = remember(density) { HomeScroll(state, with(density) { 84.dp.toPx() }) }
 
     Box(Modifier.fillMaxSize().background(Bg)) {
-        when (state.tab) {
-            0 -> SearchScreen(onOpen)
-            1 -> androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides PlainScroll) {
-                Backdrop(heroes[hi].tint, heroes[hi].image, Modifier.fillMaxWidth().height(380.dp).graphicsLayer { alpha = fade })
-                val live = remember(tvList) { Iptv.homeRow() }
-                LazyColumn(state = list, contentPadding = PaddingValues(top = 60.dp, bottom = 48.dp)) {
-                    item { HeroBlock(heroes[hi], hi, heroes.size, heroFocus, onFocus = { scope.launch { list.animateScrollToItem(0) } }) { state.hero = it } }
-                    if (r != null) {
-                        item { Shelf("Приложения") { items(homeApps, key = { it.pkg }) { AppCard(it) { launch(it) } }; item { EditAppsCard(onEditApps) } } }
-                        if (live.isNotEmpty()) item { Shelf("Сейчас в эфире") { items(live, key = { it.key }) { ch -> TvChannelCard(ch, clock) { TvActivity.play(ctx, live, live.indexOf(ch)) } } } }
-                        else item { Shelf("Сейчас в эфире · пример") { items(Demo.channels) { ChannelCard(it) } } }
-                        if (r.watching.isNotEmpty() || nfCont.isNotEmpty() || pxCont.isNotEmpty()) item { Shelf("Продолжить просмотр") {
-                            // вперемешку: Plex, kino.pub, Netflix, Plex, …
-                            val mixed: List<Any> = mix(pxCont, r.watching, nfCont)
-                            items(mixed, key = { if (it is NfRecent) "nf" + it.id else "kp" + (it as KpItem).key }) { x ->
-                                if (x is NfRecent) NetflixCard(x) { Netflix.open(ctx, x) } else (x as KpItem).let { k -> KpWideCard(k) { onOpen(k) } }
-                            }
-                        } }
-                        if (youtube.isNotEmpty()) item { Shelf("YouTube · новое в подписках") { item { AppIconCard(ytApp, { if (ytApp != null) launch(ytApp) else YouTube.openHome(ctx) }) { YtLogo() } }; items(youtube, key = { it.id }) { v -> YtCard(v) { YouTube.open(ctx, v) } } } }
-                        else if (!ytOn && YouTube.configured) item { Shelf("YouTube") { item { YtConnectCard(onYoutube) } } }
-                        if (netflix.isNotEmpty()) item { Shelf("Netflix · ${Netflix.rowTitle}") { nfApp?.let { a -> item { AppIconCard(a, { launch(a) }) } }; items(netflix, key = { it.id }) { r -> NetflixCard(r) { Netflix.open(ctx, r) } } } }
-                        else if (!nfOn) item { Shelf("Netflix") { item { ConnectCard("Подключить Netflix", "Войдите на netflix.com — и здесь появится подборка для вас", onNetflix) } } }
-                        plexShelves(px, onPlex, onOpen)
-                        if (r.movies.isNotEmpty()) item { Shelf("Новые фильмы") { items(r.movies, key = { it.id }) { KpPosterCard(it) { onOpen(it) } } } }
-                        if (r.serials.isNotEmpty()) item { Shelf("Новые сериалы") { items(r.serials, key = { it.id }) { KpPosterCard(it) { onOpen(it) } } } }
-                        if (r.popular.isNotEmpty()) item { Shelf("Популярные сериалы") { items(r.popular, key = { it.id }) { KpPosterCard(it) { onOpen(it) } } } }
-                    } else {
-                        item { Shelf("Приложения") { items(homeApps, key = { it.pkg }) { AppCard(it) { launch(it) } }; item { EditAppsCard(onEditApps) } } }
-                        if (live.isNotEmpty()) item { Shelf("Сейчас в эфире") { items(live, key = { it.key }) { ch -> TvChannelCard(ch, clock) { TvActivity.play(ctx, live, live.indexOf(ch)) } } } }
-                        else item { Shelf("Сейчас в эфире · пример") { items(Demo.channels) { ChannelCard(it) } } }
-                        if (pxCont.isNotEmpty()) item { Shelf("Продолжить просмотр") { items(pxCont, key = { it.key }) { k -> KpWideCard(k) { onOpen(k) } } } }
-                        else item { Shelf("Продолжить просмотр · пример") { items(Demo.resume) { WideCard(it) } } }
-                        if (youtube.isNotEmpty()) item { Shelf("YouTube · новое в подписках") { item { AppIconCard(ytApp, { if (ytApp != null) launch(ytApp) else YouTube.openHome(ctx) }) { YtLogo() } }; items(youtube, key = { it.id }) { v -> YtCard(v) { YouTube.open(ctx, v) } } } }
-                        else if (!ytOn && YouTube.configured) item { Shelf("YouTube") { item { YtConnectCard(onYoutube) } } }
-                        if (netflix.isNotEmpty()) item { Shelf("Netflix · ${Netflix.rowTitle}") { nfApp?.let { a -> item { AppIconCard(a, { launch(a) }) } }; items(netflix, key = { it.id }) { r -> NetflixCard(r) { Netflix.open(ctx, r) } } } }
-                        else if (!nfOn) item { Shelf("Netflix") { item { ConnectCard("Подключить Netflix", "Войдите на netflix.com — и здесь появится подборка для вас", onNetflix) } } }
-                        plexShelves(px, onPlex, onOpen)
-                        item { Shelf("Новинки kino.pub · пример") { items(Demo.fresh) { PosterCard(it) } } }
+        Crossfade(state.tab, Modifier.fillMaxSize(), animationSpec = tween(280, easing = Smooth), label = "tab") { tab ->
+            when (tab) {
+                0 -> Box(Modifier.fillMaxSize().padding(start = RAIL)) { SearchScreen(onOpen, autoFocus = !state.railOpen) }
+                1 -> Box(Modifier.fillMaxSize()) {
+                    Backdrop(heroes[hi].tint, heroes[hi].image, Modifier.fillMaxSize().graphicsLayer { alpha = .25f + .75f * fade })
+                    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides colSpec) {
+                        val live = remember(tvList) { Iptv.homeRow() }
+                        LazyColumn(state = list, contentPadding = PaddingValues(bottom = 60.dp)) {
+                            item { HeroInfo(heroes, hi, Modifier.graphicsLayer { alpha = fade }) }
+                            item { HeroRow(heroes, state, heroRow) { scope.launch { toTop(list) } } }
+                            item { HomeShelf("Приложения") { items(homeApps, key = { it.pkg }) { AppCard(it) { launch(it) } }; item { EditAppsCard(onEditApps) } } }
+                            if (live.isNotEmpty()) item { HomeShelf("Сейчас в эфире") { items(live, key = { it.key }) { ch -> TvChannelCard(ch, clock) { TvActivity.play(ctx, live, live.indexOf(ch)) } } } }
+                            else item { HomeShelf("Сейчас в эфире · пример") { items(Demo.channels) { ChannelCard(it) } } }
+                            if (r != null) {
+                                if (r.watching.isNotEmpty() || nfCont.isNotEmpty() || pxCont.isNotEmpty()) item { HomeShelf("Продолжить просмотр") {
+                                    // вперемешку: Plex, kino.pub, Netflix, Plex, …
+                                    val mixed: List<Any> = mix(pxCont, r.watching, nfCont)
+                                    items(mixed, key = { if (it is NfRecent) "nf" + it.id else "kp" + (it as KpItem).key }) { x ->
+                                        if (x is NfRecent) NetflixCard(x) { Netflix.open(ctx, x) } else (x as KpItem).let { k -> KpWideCard(k) { onOpen(k) } }
+                                    }
+                                } }
+                            } else if (pxCont.isNotEmpty()) item { HomeShelf("Продолжить просмотр") { items(pxCont, key = { it.key }) { k -> KpWideCard(k) { onOpen(k) } } } }
+                            else item { HomeShelf("Продолжить просмотр · пример") { items(Demo.resume) { WideCard(it) } } }
+                            if (youtube.isNotEmpty()) item { HomeShelf("YouTube · новое в подписках") { item { AppIconCard(ytApp, { if (ytApp != null) launch(ytApp) else YouTube.openHome(ctx) }) { YtLogo() } }; items(youtube, key = { it.id }) { v -> YtCard(v) { YouTube.open(ctx, v) } } } }
+                            else if (!ytOn && YouTube.configured) item { HomeShelf("YouTube") { item { YtConnectCard(onYoutube) } } }
+                            if (netflix.isNotEmpty()) item { HomeShelf("Netflix · ${Netflix.rowTitle}") { nfApp?.let { a -> item { AppIconCard(a, { launch(a) }) } }; items(netflix, key = { it.id }) { r -> NetflixCard(r) { Netflix.open(ctx, r) } } } }
+                            else if (!nfOn) item { HomeShelf("Netflix") { item { ConnectCard("Подключить Netflix", "Войдите на netflix.com — и здесь появится подборка для вас", onNetflix) } } }
+                            plexShelves(px, onPlex, onOpen)
+                            if (r != null) {
+                                if (r.movies.isNotEmpty()) item { HomeShelf("Новые фильмы") { items(r.movies, key = { it.id }) { KpPosterCard(it) { onOpen(it) } } } }
+                                if (r.serials.isNotEmpty()) item { HomeShelf("Новые сериалы") { items(r.serials, key = { it.id }) { KpPosterCard(it) { onOpen(it) } } } }
+                                if (r.popular.isNotEmpty()) item { HomeShelf("Популярные сериалы") { items(r.popular, key = { it.id }) { KpPosterCard(it) { onOpen(it) } } } }
+                            } else item { HomeShelf("Новинки kino.pub · пример") { items(Demo.fresh) { PosterCard(it) } } }
+                        }
                     }
                 }
+                2 -> Box(Modifier.fillMaxSize().padding(start = RAIL)) { ChannelsScreen() }
+                3 -> Box(Modifier.fillMaxSize().padding(start = RAIL)) { CatalogScreen("movie", onOpen) }
+                4 -> Box(Modifier.fillMaxSize().padding(start = RAIL)) { CatalogScreen("serial", onOpen) }
+                5 -> Box(Modifier.fillMaxSize().padding(start = RAIL)) { HistoryScreen(onOpen) }
+                6 -> Box(Modifier.fillMaxSize().padding(start = RAIL)) { GamesScreen(gridFocus) }
+                else -> LazyVerticalGrid(
+                    columns = GridCells.Adaptive(150.dp),
+                    modifier = Modifier.padding(start = RAIL),
+                    contentPadding = PaddingValues(start = SIDE, end = SIDE, top = 64.dp, bottom = 40.dp),
+                    horizontalArrangement = Arrangement.spacedBy(GAP),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                ) { gridItems(apps, key = { it.pkg }) { AppCard(it, if (it == apps.first()) Modifier.focusRequester(gridFocus) else Modifier) { launch(it) } } }
             }
-            2 -> ChannelsScreen()
-            3 -> CatalogScreen("movie", onOpen)
-            4 -> CatalogScreen("serial", onOpen)
-            5 -> HistoryScreen(onOpen)
-            6 -> GamesScreen(gridFocus)
-            else -> LazyVerticalGrid(
-                columns = GridCells.Adaptive(150.dp),
-                contentPadding = PaddingValues(start = SIDE, end = SIDE, top = 80.dp, bottom = 40.dp),
-                horizontalArrangement = Arrangement.spacedBy(GAP),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
-            ) { gridItems(apps, key = { it.pkg }) { AppCard(it, if (it == apps.first()) Modifier.focusRequester(gridFocus) else Modifier) { launch(it) } } }
         }
-        TopBar(state.tab, onTab = { state.tab = it }, onSettings = onSettings, solid = state.tab != 1 || list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 420,
-            onFocus = { if (state.tab == 1) scope.launch { list.animateScrollToItem(0) } },
-            onDown = {
-                // у баннера без кнопок («Загружаю…») фокусу некуда встать — отдаём «вниз» обычной навигации, к рядам
-                if (state.tab == 1 && heroes[hi].buttons.isNotEmpty()) { scope.launch { list.scrollToItem(0); delay(60); runCatching { heroFocus.requestFocus() } }; true }
-                // сетки «Игр» и «Приложений» обычная навигация из шапки не находит — ведём фокус сами
-                else if (state.tab >= 6) runCatching { gridFocus.requestFocus() }.isSuccess
-                else false
-            })
+        NavRail(state, onSettings, onEnter = {
+            when {
+                // главная наверху — на карточку первого ряда; ниже и на других вкладках — обычная навигация вправо
+                state.tab == 1 && list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 60 -> runCatching { state.heroReq.requestFocus() }.isSuccess
+                state.tab >= 6 -> runCatching { gridFocus.requestFocus() }.isSuccess
+                else -> false
+            }
+        })
+        ClockPill(Modifier.align(Alignment.TopEnd))
         AidCard(Modifier.align(Alignment.BottomCenter))
     }
 }
 
-// ---------- верхняя панель ----------
+/** Ряд главной: отступ слева — за меню. */
+@Composable
+fun HomeShelf(title: String, content: LazyListScope.() -> Unit) = Shelf(title, HOME_START, content)
+
+// ---------- меню слева ----------
+
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
+fun NavRail(state: HomeState, onSettings: () -> Unit, onEnter: () -> Boolean) {
+    var focused by remember { mutableIntStateOf(NONE) }
+    val open = focused != NONE
+    LaunchedEffect(open) { state.railOpen = open }
+    // вкладка меняется, когда фокус задержался на пункте, — как в Алиса ТВ, без нажатия OK
+    LaunchedEffect(focused) { if (focused >= 0 && focused != state.tab) { delay(260); state.tab = focused } }
+    val shadeA by animateFloatAsState(if (open) 1f else 0f, tween(300, easing = Smooth), label = "rail-shade")
+    Box(Modifier.fillMaxHeight().width(460.dp).graphicsLayer { alpha = shadeA }
+        .background(Brush.horizontalGradient(0f to Bg.copy(alpha = .97f), .45f to Bg.copy(alpha = .88f), 1f to Bg.copy(alpha = 0f))))
+    Box(Modifier.fillMaxHeight().width(120.dp).background(Brush.horizontalGradient(0f to Bg.copy(alpha = .7f), 1f to Bg.copy(alpha = 0f))))
+    Column(
+        Modifier.fillMaxHeight().padding(start = 12.dp, bottom = 18.dp)
+            .focusProperties { enter = { state.railReq[state.tab] } }
+            .focusGroup(),
+    ) {
+        Spacer(Modifier.weight(1f))
+        TABS.forEachIndexed { i, name ->
+            RailItem(name, ICONS[i], current = i == state.tab, open = open, req = state.railReq[i],
+                onFocus = { f -> if (f) focused = i else if (focused == i) focused = NONE },
+                onEnter = onEnter, onClick = { state.tab = i; onEnter() })
+        }
+        Spacer(Modifier.weight(1.3f))
+        RailItem("Настройки", Glyph.Gear, current = false, open = open, req = remember { FocusRequester() },
+            onFocus = { f -> if (f) focused = SETTINGS else if (focused == SETTINGS) focused = NONE },
+            onEnter = onEnter, onClick = onSettings)
+        val aid by AidEvents.state.collectAsState()
+        val link by AidEvents.link.collectAsState()
+        Box(Modifier.padding(start = 9.dp, top = 10.dp)) { Orb(20.dp, listening = aid == "listening", on = link == AidEvents.Link.ONLINE && aid != "offline") }
+    }
+}
+
+private const val NONE = -2
+private const val SETTINGS = -1
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-fun TopBar(tab: Int, onTab: (Int) -> Unit, onSettings: () -> Unit, solid: Boolean = false, onDown: () -> Boolean = { false }, onFocus: () -> Unit = {}) {
+private fun RailItem(name: String, icon: Glyph, current: Boolean, open: Boolean, req: FocusRequester,
+                     onFocus: (Boolean) -> Unit, onEnter: () -> Boolean, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.padding(vertical = 2.dp).focusRequester(req)
+            .onFocusChanged { focused = it.isFocused; onFocus(it.isFocused) }
+            .onPreviewKeyEvent { e -> e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight && onEnter() }
+            .tap(onClick),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color.Transparent, contentColor = if (current) Ink else Mute,
+            focusedContainerColor = Color.White.copy(alpha = .13f), focusedContentColor = Ink),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+    ) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            NavGlyph(icon, if (current || focused) Ink else Mute, Modifier.size(18.dp))
+            AnimatedVisibility(open,
+                enter = fadeIn(tween(220, delayMillis = 60)) + expandHorizontally(tween(280, easing = Smooth)),
+                exit = fadeOut(tween(120)) + shrinkHorizontally(tween(240, easing = Smooth))) {
+                Text(name, fontSize = 15.sp, fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1,
+                    modifier = Modifier.padding(start = 14.dp, end = 10.dp))
+            }
+        }
+    }
+}
+
+enum class Glyph { Search, Home, Tv, Movie, Serial, History, Games, Apps, Gear }
+
+/** Значки меню — тонкой линией, рисуются сами (без библиотеки иконок). */
+@Composable
+fun NavGlyph(g: Glyph, color: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val w = size.width; val h = size.height
+        val sw = 1.6.dp.toPx()
+        val st = Stroke(sw, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+        fun p(x: Float, y: Float) = Offset(w * x, h * y)
+        fun rr(l: Float, t: Float, r: Float, b: Float, rad: Float) = drawRoundRect(color, p(l, t),
+            androidx.compose.ui.geometry.Size(w * (r - l), h * (b - t)), androidx.compose.ui.geometry.CornerRadius(w * rad), style = st)
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) = drawLine(color, p(x1, y1), p(x2, y2), sw, androidx.compose.ui.graphics.StrokeCap.Round)
+        when (g) {
+            Glyph.Search -> { drawCircle(color, w * .31f, p(.43f, .43f), style = st); line(.66f, .66f, .9f, .9f) }
+            Glyph.Home -> drawPath(androidx.compose.ui.graphics.Path().apply {
+                moveTo(w * .1f, h * .5f); lineTo(w * .5f, h * .13f); lineTo(w * .9f, h * .5f)
+                moveTo(w * .22f, h * .4f); lineTo(w * .22f, h * .88f); lineTo(w * .78f, h * .88f); lineTo(w * .78f, h * .4f)
+            }, color, style = st)
+            Glyph.Tv -> { rr(.07f, .18f, .93f, .74f, .1f); line(.34f, .89f, .66f, .89f) }
+            Glyph.Movie -> {
+                rr(.08f, .16f, .92f, .84f, .14f)
+                drawPath(androidx.compose.ui.graphics.Path().apply { moveTo(w * .42f, h * .35f); lineTo(w * .66f, h * .5f); lineTo(w * .42f, h * .65f); close() }, color)
+            }
+            Glyph.Serial -> { rr(.08f, .32f, .92f, .88f, .12f); line(.22f, .17f, .78f, .17f) }
+            Glyph.History -> { drawCircle(color, w * .4f, p(.5f, .5f), style = st); line(.5f, .5f, .5f, .28f); line(.5f, .5f, .66f, .6f) }
+            Glyph.Games -> {
+                rr(.05f, .27f, .95f, .77f, .22f); line(.22f, .52f, .4f, .52f); line(.31f, .43f, .31f, .61f)
+                drawCircle(color, w * .045f, p(.66f, .46f)); drawCircle(color, w * .045f, p(.77f, .58f))
+            }
+            Glyph.Apps -> { rr(.1f, .1f, .44f, .44f, .08f); rr(.56f, .1f, .9f, .44f, .08f); rr(.1f, .56f, .44f, .9f, .08f); rr(.56f, .56f, .9f, .9f, .08f) }
+            Glyph.Gear -> {
+                drawCircle(color, w * .15f, p(.5f, .5f), style = st)
+                drawCircle(color, w * .31f, p(.5f, .5f), style = st)
+                for (k in 0 until 8) {
+                    val a = Math.toRadians(k * 45.0)
+                    val c = kotlin.math.cos(a).toFloat(); val s = kotlin.math.sin(a).toFloat()
+                    line(.5f + .31f * c, .5f + .31f * s, .5f + .45f * c, .5f + .45f * s)
+                }
+            }
+        }
+    }
+}
+
+/** Часы справа вверху — в тёмной «таблетке»; рядом — если Аид не на связи. */
+@Composable
+fun ClockPill(modifier: Modifier) {
     val state by AidEvents.state.collectAsState()
     val link by AidEvents.link.collectAsState()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(5_000) } }
     val online = link == AidEvents.Link.ONLINE && state != "offline"
-    Box(Modifier.fillMaxWidth().height(if (solid) 84.dp else 60.dp).background(
-        if (solid) Brush.verticalGradient(0f to Bg, .62f to Bg.copy(alpha = .97f), 1f to Bg.copy(alpha = 0f))
-        else Brush.verticalGradient(listOf(Bg.copy(alpha = .92f), Bg.copy(alpha = 0f)))))
     Row(
-        Modifier.fillMaxWidth().height(60.dp)
-            .padding(horizontal = SIDE),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        modifier.padding(top = 16.dp, end = 24.dp).clip(RoundedCornerShape(50)).background(Color(0xD0141416))
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Orb(26.dp, listening = state == "listening", on = online)
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TABS.forEachIndexed { i, name ->
-                Surface(
-                    onClick = { onTab(i) },
-                    modifier = Modifier.tap { onTab(i) }.onFocusChanged { if (it.isFocused) onFocus() }.onPreviewKeyEvent { e ->
-                        e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown && onDown()
-                    },
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
-                    colors = ClickableSurfaceDefaults.colors(
-                        containerColor = Color.Transparent, contentColor = if (i == tab) Ink else Mute,
-                        focusedContainerColor = Ink, focusedContentColor = Bg),
-                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-                ) { Text(name, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp)) }
-            }
-        }
-        Spacer(Modifier.weight(1f))
-        if (!online) Text("Аид не на связи", color = Dim, fontSize = 12.sp)
-        Text(SimpleDateFormat("HH:mm", Locale("ru")).format(Date(now)), color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Light)
-        Surface(
-            onClick = onSettings,
-            modifier = Modifier.size(26.dp).tap(onSettings).onFocusChanged { if (it.isFocused) onFocus() },
-            shape = ClickableSurfaceDefaults.shape(CircleShape),
-            colors = ClickableSurfaceDefaults.colors(
-                containerColor = Surf2, contentColor = Mute, focusedContainerColor = Ink, focusedContentColor = Bg),
-        ) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("⚙", fontSize = 13.sp) } }
+        if (!online) Text("Аид не на связи", color = Dim, fontSize = 11.sp)
+        Text(SimpleDateFormat("HH:mm", Locale("ru")).format(Date(now)), color = Ink, fontSize = 14.sp)
     }
 }
 
@@ -324,61 +460,89 @@ fun Orb(size: Dp, listening: Boolean, on: Boolean = true) {
 
 // ---------- герой ----------
 
+/** Фон на весь экран: кадр выбранного фильма плавно сменяется, снизу и слева затемнён под ряды и меню. */
 @Composable
 fun Backdrop(tint: Color, image: String, modifier: Modifier) {
-    val c by animateColorAsState(tint, tween(600), label = "backdrop")
+    val c by animateColorAsState(tint, tween(700), label = "backdrop")
     Box(modifier) {
-        if (image.isBlank()) Box(Modifier.fillMaxSize().drawBehind {
-            drawRect(Brush.radialGradient(
-                listOf(c, lerp(c, Bg, .55f), Bg),
-                center = Offset(size.width * .75f, size.height * .4f), radius = size.width * .55f))
-        })
-        else Crossfade(image, Modifier.fillMaxSize(), label = "backdrop-image") { url ->
-            AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = .8f)
+        Crossfade(image, Modifier.fillMaxSize(), animationSpec = tween(700, easing = Smooth), label = "backdrop-image") { url ->
+            if (url.isBlank()) Box(Modifier.fillMaxSize().drawBehind {
+                drawRect(Brush.radialGradient(
+                    listOf(c, lerp(c, Bg, .6f), Bg),
+                    center = Offset(size.width * .62f, size.height * .3f), radius = size.width * .6f))
+            })
+            else AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
         Box(Modifier.fillMaxSize().drawBehind {
-            drawRect(Brush.horizontalGradient(0f to Bg, .32f to Bg.copy(alpha = .85f), .7f to Bg.copy(alpha = .1f), 1f to Bg.copy(alpha = 0f)))
-            drawRect(Brush.verticalGradient(.55f to Bg.copy(alpha = 0f), 1f to Bg))
+            drawRect(Bg.copy(alpha = .22f))
+            drawRect(Brush.verticalGradient(0f to Bg.copy(alpha = .5f), .2f to Bg.copy(alpha = 0f), .5f to Bg.copy(alpha = .22f), .72f to Bg.copy(alpha = .9f), 1f to Bg))
+            drawRect(Brush.horizontalGradient(0f to Bg.copy(alpha = .75f), .24f to Bg.copy(alpha = 0f)))
         })
     }
 }
 
+/** Название, оценки и описание того, что выбрано в первом ряду, — по центру, плавной сменой. */
 @Composable
-fun HeroBlock(h: HeroView, index: Int, count: Int, first: FocusRequester = remember { FocusRequester() }, onFocus: () -> Unit = {}, onHero: (Int) -> Unit) {
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
-    Column(Modifier.padding(start = SIDE, top = 45.dp).width(440.dp).height(290.dp)) {
-        Text(h.source.uppercase(), color = Accent, fontSize = 10.sp, letterSpacing = 1.4.sp)
-        Text(h.title, color = Ink, fontSize = 42.sp, lineHeight = 44.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 7.dp, bottom = 9.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
-            for (m in h.meta) {
-                if (m.endsWith("+")) Text(m, color = Mute, fontSize = 9.5.sp,
-                    modifier = Modifier.border(BorderStroke(1.dp, Dim), RoundedCornerShape(3.dp)).padding(horizontal = 4.dp))
-                else Text(m, color = Mute, fontSize = 12.sp)
+fun HeroInfo(heroes: List<HeroView>, index: Int, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().height(HERO_H).padding(start = RAIL), contentAlignment = Alignment.Center) {
+        androidx.compose.animation.AnimatedContent(
+            index.coerceIn(0, heroes.lastIndex),
+            transitionSpec = {
+                (fadeIn(tween(450, delayMillis = 120, easing = Smooth)) + slideInVertically(tween(450, delayMillis = 120, easing = Smooth)) { it / 14 }) togetherWith
+                    fadeOut(tween(220, easing = Smooth))
+            },
+            label = "hero-info",
+        ) { i ->
+            val h = heroes[i]
+            Column(Modifier.padding(top = 34.dp).width(620.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(h.source.uppercase(), color = Color.White.copy(alpha = .7f), fontSize = 10.sp, letterSpacing = 1.6.sp)
+                Text(h.title, color = Color.White, fontSize = 40.sp, lineHeight = 43.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 10.dp))
+                if (h.meta.isNotEmpty()) Text(h.meta.joinToString("  ·  "), color = Color.White.copy(alpha = .78f), fontSize = 13.sp, maxLines = 1)
+                if (h.desc.isNotBlank()) Text(h.desc, color = Color.White.copy(alpha = .86f), fontSize = 14.sp, lineHeight = 20.sp, maxLines = 3,
+                    overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.padding(top = 12.dp).width(540.dp))
             }
         }
-        Text(h.desc, color = Color(0xFFCFCAC3), fontSize = 12.5.sp, lineHeight = 18.sp, maxLines = 3,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 11.dp))
-        val labels = h.buttons
-        Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            labels.forEachIndexed { i, (label, action) ->
-                val edge = Modifier.onPreviewKeyEvent { e ->
-                    when {
-                        e.type != KeyEventType.KeyDown -> false
-                        i == 0 && e.key == Key.DirectionLeft -> { onHero(index - 1); true }
-                        i == labels.lastIndex && e.key == Key.DirectionRight -> { onHero(index + 1); true }
-                        else -> false
-                    }
-                }
-                val f = edge.onFocusChanged { if (it.isFocused) onFocus() }
-                HeroButton(label, if (i == 0) f.focusRequester(first) else f) { action() }
+    }
+}
+
+/** Первый ряд главной: в фокусе — карточка крупнее, фон и текст сверху — её. Номера — как в Алиса ТВ. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun HeroRow(heroes: List<HeroView>, state: HomeState, row: androidx.compose.foundation.lazy.LazyListState, onEnter: () -> Unit) {
+    val density = LocalDensity.current
+    val spec = remember(density) { StartScroll(with(density) { HOME_START.toPx() }) }
+    LaunchedEffect(Unit) { if (!state.railOpen) { delay(80); runCatching { state.heroReq.requestFocus() } } }
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides spec) {
+        LazyRow(
+            state = row,
+            modifier = Modifier.fillMaxWidth().height(ROW1_H)
+                .onFocusChanged { f -> if (f.hasFocus && !state.inHeroRow) onEnter(); state.inHeroRow = f.hasFocus }
+                .focusGroup(),
+            contentPadding = PaddingValues(start = HOME_START, end = SIDE, top = 12.dp, bottom = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(GAP),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            itemsIndexed(heroes) { i, h ->
+                HeroCard(h, i + 1, if (i == 0) Modifier.focusRequester(state.heroReq) else Modifier) { state.hero = i }
             }
         }
-        Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            if (count > 1) (0 until count).forEach { i ->
-                Box(Modifier.size(width = if (i == index) 17.dp else 5.dp, height = 5.dp).clip(RoundedCornerShape(3.dp))
-                    .background(if (i == index) Ink else Dim))
-            }
+    }
+}
+
+@Composable
+private fun HeroCard(h: HeroView, number: Int, modifier: Modifier, onFocus: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val w by animateDpAsState(if (focused) 212.dp else 156.dp, tween(300, easing = Smooth), label = "hero-card")
+    Tile(h.open, modifier.width(w).height(w * 9 / 16).onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus() }, radius = 12, scale = 1f) {
+        Box(Modifier.fillMaxSize().background(shade(h.tint))) {
+            if (h.image.isNotBlank()) AsyncImage(h.image, h.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else Text(h.title, color = Color.White, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.BottomStart).padding(10.dp))
+            Text("$number", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(6.dp).clip(RoundedCornerShape(5.dp)).background(Color.Black.copy(alpha = .55f)).padding(horizontal = 6.dp, vertical = 1.dp))
         }
     }
 }
@@ -389,25 +553,30 @@ fun HeroButton(text: String, modifier: Modifier, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         modifier = modifier.tap(onClick),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(7.dp)),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color.White.copy(alpha = .12f), contentColor = Ink,
-            focusedContainerColor = Ink, focusedContentColor = Bg),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
-    ) { Text(text, fontSize = 12.5.sp, modifier = Modifier.padding(horizontal = 17.dp, vertical = 9.dp)) }
+            containerColor = Color.White.copy(alpha = .13f), contentColor = Ink,
+            focusedContainerColor = Color.White, focusedContentColor = Color(0xFF111114)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
+    ) { Text(text, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) }
 }
 
 // ---------- ряды ----------
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun Shelf(title: String, content: LazyListScope.() -> Unit) {
-    Column(Modifier.padding(bottom = 10.dp)) {
-        Text(title, color = Mute, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = SIDE, bottom = 4.dp))
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = SIDE, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(GAP),
-            content = content,
-        )
+fun Shelf(title: String, start: Dp = 48.dp, content: LazyListScope.() -> Unit) {
+    val density = LocalDensity.current
+    val spec = remember(density, start) { StartScroll(with(density) { start.toPx() }) }
+    Column(Modifier.padding(bottom = 6.dp)) {
+        Text(title, color = Ink.copy(alpha = .92f), fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = start, bottom = 2.dp))
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides spec) {
+            LazyRow(
+                contentPadding = PaddingValues(start = start, end = start, top = 10.dp, bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(GAP),
+                content = content,
+            )
+        }
     }
 }
 
@@ -434,7 +603,7 @@ private fun Progress(p: Float, modifier: Modifier = Modifier) {
 
 @Composable
 fun WideCard(it: Item) {
-    Tile({}, Modifier.width(200.dp).height(112.dp), radius = 8) {
+    Tile({}, Modifier.width(200.dp).height(112.dp), radius = 10) {
         Box(Modifier.fillMaxSize().background(shade(it.tint)), contentAlignment = Alignment.BottomStart) {
             Caption(it.title, it.sub)
             it.progress?.let { p -> Progress(p, Modifier.padding(start = 10.dp, end = 10.dp, bottom = 5.dp)) }
@@ -444,14 +613,14 @@ fun WideCard(it: Item) {
 
 @Composable
 fun PosterCard(it: Item) {
-    Tile({}, Modifier.width(110.dp).height(165.dp), radius = 8) {
+    Tile({}, Modifier.width(110.dp).height(165.dp), radius = 10) {
         Box(Modifier.fillMaxSize().background(shade(it.tint)), contentAlignment = Alignment.BottomStart) { Caption(it.title, "") }
     }
 }
 
 @Composable
 fun ChannelCard(it: Channel) {
-    Tile({}, Modifier.width(200.dp).height(112.dp), radius = 8) {
+    Tile({}, Modifier.width(200.dp).height(112.dp), radius = 10) {
         Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 11.dp)) {
             Box(Modifier.size(32.dp).clip(RoundedCornerShape(7.dp)).background(Surf2), contentAlignment = Alignment.Center) {
                 Text(it.logo, color = Mute, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -468,7 +637,7 @@ fun ChannelCard(it: Channel) {
 fun AppCard(app: TvApp, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val banner = remember(app.pkg) { app.banner?.toBitmap(320, 180)?.asImageBitmap() }
     val icon = remember(app.pkg) { if (banner == null) app.icon?.toBitmap(96, 96)?.asImageBitmap() else null }
-    Tile(onClick, modifier.width(150.dp).height(84.dp), radius = 8) {
+    Tile(onClick, modifier.width(150.dp).height(84.dp), radius = 10) {
         if (banner != null) {
             Image(banner, app.label, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         } else {
@@ -481,24 +650,11 @@ fun AppCard(app: TvApp, modifier: Modifier = Modifier, onClick: () -> Unit) {
     }
 }
 
-/** Прокрутка без «опорной точки» Android TV: список двигается, только если элемент в фокусе не виден целиком. */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private val PlainScroll = object : androidx.compose.foundation.gestures.BringIntoViewSpec {
-    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
-        val end = offset + size
-        return when {
-            offset >= 0f && end <= containerSize -> 0f
-            offset < 0f || size > containerSize -> offset
-            else -> end - containerSize
-        }
-    }
-}
-
 /** Квадратная плитка с большим значком сервиса в начале ряда — открыть приложение целиком. */
 @Composable
 fun AppIconCard(app: TvApp?, onClick: () -> Unit, fallback: @Composable () -> Unit = {}) {
     val icon = remember(app?.pkg) { app?.icon?.toBitmap(192, 192)?.asImageBitmap() }
-    Tile(onClick, Modifier.width(112.dp).height(112.dp), radius = 8) {
+    Tile(onClick, Modifier.width(112.dp).height(112.dp), radius = 10) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             if (icon != null) Image(icon, app?.label, Modifier.size(76.dp)) else fallback()
         }
@@ -593,9 +749,9 @@ fun <T> mix(vararg lists: List<T>): List<T> =
 fun LazyListScope.plexShelves(px: PlexRows?, onPlex: () -> Unit, onOpen: (KpItem) -> Unit) {
     when {
         px != null -> {
-            if (px.movies.isNotEmpty()) item { Shelf("Plex · новые фильмы") { items(px.movies, key = { it.key }) { KpPosterCard(it) { onOpen(it) } } } }
-            if (px.shows.isNotEmpty()) item { Shelf("Plex · новые сериалы") { items(px.shows, key = { it.key }) { KpPosterCard(it) { onOpen(it) } } } }
+            if (px.movies.isNotEmpty()) item { HomeShelf("Plex · новые фильмы") { items(px.movies, key = { it.key }) { KpPosterCard(it) { onOpen(it) } } } }
+            if (px.shows.isNotEmpty()) item { HomeShelf("Plex · новые сериалы") { items(px.shows, key = { it.key }) { KpPosterCard(it) { onOpen(it) } } } }
         }
-        !Plex.loggedIn -> item { Shelf("Plex") { item { ConnectCard("Подключить Plex", "Вход по коду — и здесь появятся фильмы с вашего компьютера", onPlex) } } }
+        !Plex.loggedIn -> item { HomeShelf("Plex") { item { ConnectCard("Подключить Plex", "Вход по коду — и здесь появятся фильмы с вашего компьютера", onPlex) } } }
     }
 }

@@ -71,14 +71,14 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-// Палитра веб-интерфейса Аида (тёмная тема): спокойно, один приглушённый акцент
-val Bg = Color(0xFF0F0E0D)
-val Surf = Color(0xFF1C1B19)
-val Surf2 = Color(0xFF2A2825)
-val Ink = Color(0xFFEBE8E3)
-val Mute = Color(0xFF8F8A83)
+// Палитра: почти чёрный фон, как в Алиса ТВ; спокойно, один приглушённый акцент
+val Bg = Color(0xFF0B0B0D)
+val Surf = Color(0xFF18181B)
+val Surf2 = Color(0xFF27272B)
+val Ink = Color(0xFFEDEDEF)
+val Mute = Color(0xFF8E8E94)
 val Accent = Color(0xFFD49A76)
-val Dim = Color(0xFF6B665F)
+val Dim = Color(0xFF606066)
 
 /** ТВ-кнопки слушают только пульт; на планшете нужно и касание пальцем. */
 fun Modifier.tap(onClick: () -> Unit): Modifier = pointerInput(onClick) { detectTapGestures(onTap = { onClick() }) }
@@ -144,8 +144,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 BackHandler(enabled = top != null) { stack.removeLastOrNull() }
-                // Главный экран: «Назад» с него никуда не ведёт
-                BackHandler(enabled = top == null) { home.tab = 1 }
             }
         }
     }
@@ -189,14 +187,14 @@ fun RowTitle(text: String) = Text(text, color = Mute, fontSize = 16.sp)
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-fun Tile(onClick: () -> Unit, modifier: Modifier = Modifier, radius: Int = 12, content: @Composable () -> Unit) {
+fun Tile(onClick: () -> Unit, modifier: Modifier = Modifier, radius: Int = 12, scale: Float = 1.1f, content: @Composable () -> Unit) {
     Surface(
         onClick = onClick,
         modifier = modifier.tap(onClick),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(radius.dp)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Surf, contentColor = Ink, focusedContainerColor = Surf2, focusedContentColor = Ink),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = scale),
         border = ClickableSurfaceDefaults.border(
             focusedBorder = Border(BorderStroke(2.dp, Ink), shape = RoundedCornerShape(radius.dp))),
     ) { content() }
