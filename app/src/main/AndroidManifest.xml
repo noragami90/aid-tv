@@ -69,6 +69,12 @@
             android:theme="@style/Theme.AidTV"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|uiMode" />
         <activity
+            android:name=".MusicActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.AidTV" />
+
+        <activity
             android:name=".ArcadeActivity"
             android:exported="false"
             android:screenOrientation="landscape"

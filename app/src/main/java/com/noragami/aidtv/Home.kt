@@ -113,8 +113,8 @@ private val HOME_START = RAIL + SIDE
 private val GAP = 13.dp
 private val HERO_H = 352.dp          // текст героя над первым рядом
 private val ROW1_H = 154.dp          // первый ряд: карточка в фокусе растёт до 212 dp
-val TABS = listOf("Поиск", "Главная", "Каналы", "Фильмы", "Сериалы", "История", "Игры", "Приложения")
-private val ICONS = listOf(Glyph.Search, Glyph.Home, Glyph.Tv, Glyph.Movie, Glyph.Serial, Glyph.History, Glyph.Games, Glyph.Apps)
+val TABS = listOf("Поиск", "Главная", "Каналы", "Фильмы", "Сериалы", "Музыка", "История", "Игры", "Приложения")
+private val ICONS = listOf(Glyph.Search, Glyph.Home, Glyph.Tv, Glyph.Movie, Glyph.Serial, Glyph.Music, Glyph.History, Glyph.Games, Glyph.Apps)
 val Smooth = FastOutSlowInEasing
 // карточки, уехавшие влево, гаснут под меню, а не торчат из-под значков
 private fun Modifier.fadeUnderRail(): Modifier = this
@@ -312,8 +312,9 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
                 2 -> Box(Modifier.fillMaxSize().padding(start = RAIL)) { ChannelsScreen(contentFocus) }
                 3 -> Box(Modifier.fillMaxSize().padding(start = RAIL)) { CatalogScreen("movie", onOpen, contentFocus) }
                 4 -> Box(Modifier.fillMaxSize().padding(start = RAIL)) { CatalogScreen("serial", onOpen, contentFocus) }
-                5 -> Box(Modifier.fillMaxSize().padding(start = RAIL)) { HistoryScreen(onOpen) }
-                6 -> Box(Modifier.fillMaxSize().padding(start = RAIL)) { GamesScreen(gridFocus) }
+                5 -> Box(Modifier.fillMaxSize().padding(start = RAIL)) { MusicScreen(contentFocus) }
+                6 -> Box(Modifier.fillMaxSize().padding(start = RAIL)) { HistoryScreen(onOpen) }
+                7 -> Box(Modifier.fillMaxSize().padding(start = RAIL)) { GamesScreen(gridFocus) }
                 // «Приложения и сервисы» — как в Алиса ТВ: заголовок слева сверху и крупные плитки
                 else -> LazyVerticalGrid(
                     columns = GridCells.Adaptive(190.dp),
@@ -338,9 +339,9 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
                     // на ту карточку, что выбрана сейчас (она на экране), а не на первую — та могла уехать за край
                     runCatching { state.heroReqs[state.hero.mod(state.heroReqs.size)].requestFocus() }.isSuccess ||
                         runCatching { state.heroReq.requestFocus() }.isSuccess
-                state.tab >= 6 -> runCatching { gridFocus.requestFocus() }.isSuccess
+                state.tab >= 7 -> runCatching { gridFocus.requestFocus() }.isSuccess
                 // «вправо» из меню — сразу на карточки, а не на ближайший фильтр
-                state.tab in 2..4 -> runCatching { contentFocus.requestFocus() }.isSuccess
+                state.tab in 2..5 -> runCatching { contentFocus.requestFocus() }.isSuccess
                 else -> false
             }
         })
@@ -433,7 +434,7 @@ private fun RailItem(name: String, icon: Glyph, current: Boolean, open: Boolean,
     }
 }
 
-enum class Glyph { Search, Home, Tv, Movie, Serial, History, Games, Apps, Gear, Wifi, Orb, Chevron, Play, Lines, Info }
+enum class Glyph { Search, Home, Tv, Movie, Serial, Music, History, Games, Apps, Gear, Wifi, Orb, Chevron, Play, Lines, Info }
 
 /** Значки меню — тонкой линией, рисуются сами (без библиотеки иконок). */
 @Composable
@@ -456,6 +457,10 @@ fun NavGlyph(g: Glyph, color: Color, modifier: Modifier) {
             Glyph.Movie -> {
                 rr(.08f, .16f, .92f, .84f, .14f)
                 drawPath(androidx.compose.ui.graphics.Path().apply { moveTo(w * .42f, h * .35f); lineTo(w * .66f, h * .5f); lineTo(w * .42f, h * .65f); close() }, color)
+            }
+            Glyph.Music -> {
+                drawCircle(color, w * .14f, p(.3f, .76f), style = st); drawCircle(color, w * .14f, p(.76f, .66f), style = st)
+                line(.44f, .76f, .44f, .2f); line(.9f, .66f, .9f, .12f); line(.44f, .2f, .9f, .12f); line(.44f, .34f, .9f, .26f)
             }
             Glyph.Serial -> { rr(.08f, .32f, .92f, .88f, .12f); line(.22f, .17f, .78f, .17f) }
             Glyph.History -> { drawCircle(color, w * .4f, p(.5f, .5f), style = st); line(.5f, .5f, .5f, .28f); line(.5f, .5f, .66f, .6f) }
