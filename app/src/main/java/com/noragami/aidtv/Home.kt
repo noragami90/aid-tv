@@ -134,6 +134,7 @@ class HomeState {
     var homeKey by mutableIntStateOf(0)   // растёт на каждое нажатие «Домой» на пульте
     var railOpen by mutableStateOf(false) // фокус в меню слева
     var inHeroRow by mutableStateOf(false) // фокус в первом ряду главной
+    var heroReqs: List<FocusRequester> = emptyList() // карточки первого ряда — вернуться из меню на выбранную
     var covered by mutableStateOf(false)   // поверх открыта карточка фильма или другой экран
     val settingsReq = FocusRequester() // «Настройки» в меню — сюда фокус после закрытия панели настроек
     val railReq = List(TABS.size) { FocusRequester() }
@@ -332,7 +333,10 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
         NavRail(state, onSettings, onEnter = {
             when {
                 // главная наверху — на карточку первого ряда; ниже и на других вкладках — обычная навигация вправо
-                state.tab == 1 && list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 60 -> runCatching { state.heroReq.requestFocus() }.isSuccess
+                state.tab == 1 && list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 60 ->
+                    // на ту карточку, что выбрана сейчас (она на экране), а не на первую — та могла уехать за край
+                    runCatching { state.heroReqs[state.hero.mod(state.heroReqs.size)].requestFocus() }.isSuccess ||
+                        runCatching { state.heroReq.requestFocus() }.isSuccess
                 state.tab >= 6 -> runCatching { gridFocus.requestFocus() }.isSuccess
                 else -> false
             }
@@ -562,6 +566,7 @@ private fun HeroRow(heroes: List<HeroView>, state: HomeState, row: androidx.comp
     val spec = remember(density) { StartScroll(with(density) { HOME_START.toPx() }) }
     LaunchedEffect(Unit) { if (!state.railOpen) { delay(80); runCatching { state.heroReq.requestFocus() } } }
     val reqs = remember(heroes.size) { List(heroes.size) { if (it == 0) state.heroReq else FocusRequester() } }
+    state.heroReqs = reqs
     // фокус в первом ряду и пульт молчит 8 с — сами переходим на следующую карточку, с последней — на первую
     LaunchedEffect(state.hero, state.inHeroRow, heroes.size) {
         if (!state.inHeroRow || heroes.size < 2) return@LaunchedEffect
@@ -575,6 +580,11 @@ private fun HeroRow(heroes: List<HeroView>, state: HomeState, row: androidx.comp
             state = row,
             modifier = Modifier.fillMaxWidth().height(ROW1_H)
                 .onFocusChanged { f -> if (f.hasFocus && !state.inHeroRow) onEnter(); state.inHeroRow = f.hasFocus }
+                // «влево» с любой карточки первого ряда — сразу в меню, не перелистывая карточки назад
+                .onPreviewKeyEvent { e ->
+                    e.type == KeyEventType.KeyDown && e.key == Key.DirectionLeft &&
+                        runCatching { state.railReq[state.tab].requestFocus() }.isSuccess
+                }
                 .focusGroup(),
             contentPadding = PaddingValues(start = HOME_START, end = SIDE, top = 12.dp, bottom = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(GAP),
