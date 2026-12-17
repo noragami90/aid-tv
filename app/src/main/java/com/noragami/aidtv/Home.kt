@@ -112,6 +112,8 @@ private val ROW1_H = 154.dp          // первый ряд: карточка в
 val TABS = listOf("Поиск", "Главная", "Каналы", "Фильмы", "Сериалы", "История", "Игры", "Приложения")
 private val ICONS = listOf(Glyph.Search, Glyph.Home, Glyph.Tv, Glyph.Movie, Glyph.Serial, Glyph.History, Glyph.Games, Glyph.Apps)
 private val Smooth = FastOutSlowInEasing
+// прокрутка рядов — пружиной без отскока: цель пересчитывается каждый кадр, tween от этого «ползёт»
+private val GLIDE = androidx.compose.animation.core.spring<Float>(dampingRatio = 1f, stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow)
 
 /** Что выбрано на главной — живёт дольше экрана (переживает «Назад» из карточки фильма). */
 class HomeState {
@@ -135,18 +137,18 @@ data class HeroView(
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 class StartScroll(private val startPx: Float) : androidx.compose.foundation.gestures.BringIntoViewSpec {
     @Suppress("OVERRIDE_DEPRECATION")
-    override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> = tween(340, easing = Smooth)
+    override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> = GLIDE
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
-        (offset - startPx).also { android.util.Log.d("AidScroll", "row off=$offset size=$size cont=$containerSize -> $it") }
+        offset - startPx
 }
 
 /** Главная по вертикали: ряд в фокусе встаёт под часы; в первом ряду — наверх, к герою (это делает сам ряд). */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 private class HomeScroll(private val state: HomeState, private val topPx: Float) : androidx.compose.foundation.gestures.BringIntoViewSpec {
     @Suppress("OVERRIDE_DEPRECATION")
-    override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> = tween(420, easing = Smooth)
+    override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> = GLIDE
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
-        (if (state.inHeroRow) 0f else offset - topPx).also { android.util.Log.d("AidScroll", "col hero=${state.inHeroRow} off=$offset size=$size cont=$containerSize -> $it") }
+        if (state.inHeroRow) 0f else offset - topPx
 }
 
 private suspend fun toTop(list: androidx.compose.foundation.lazy.LazyListState) {
