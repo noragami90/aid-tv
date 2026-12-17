@@ -110,6 +110,7 @@ object AidMusic {
         val playing: Boolean, val uri: String, val title: String, val artists: String, val album: String,
         val image: String, val duration: Long, val progress: Long, val shuffle: Boolean, val context: String,
         val device: String, val here: Boolean, val liked: Boolean?, val queue: List<Card>, val at: Long,
+        val smart: Boolean = false, val smartBusy: Boolean = false, val smartError: String = "",
     ) {
         /** Позиция сейчас: от последнего ответа Аида досчитываем сами. */
         fun position(t: Long = SystemClock.elapsedRealtime()): Long =
@@ -216,7 +217,8 @@ object AidMusic {
             j.optString("album"), j.optString("image"), j.optLong("duration"), j.optLong("progress"), j.optBoolean("shuffle"),
             j.optString("context"), j.optString("device"), j.optBoolean("here"),
             if (j.isNull("liked") || !j.has("liked")) null else j.optBoolean("liked"),
-            cards(j.optJSONArray("queue")), SystemClock.elapsedRealtime())
+            cards(j.optJSONArray("queue")), SystemClock.elapsedRealtime(),
+            j.optBoolean("smart"), j.optBoolean("smart_busy"), j.optString("smart_error"))
     }
 
     /** Включить карточку; трек — вместе с остальными треками ряда, начиная с него. → текст ошибки или null. */
@@ -247,8 +249,10 @@ object AidMusic {
                 "resume" -> n.copy(playing = true, progress = n.position(), at = SystemClock.elapsedRealtime())
                 "like" -> n.copy(liked = true)
                 "dislike" -> n.copy(liked = false)
-                "shuffle_on" -> n.copy(shuffle = true)
+                "shuffle_on" -> n.copy(shuffle = true, smart = false)
                 "shuffle_off" -> n.copy(shuffle = false)
+                "smart_on" -> n.copy(shuffle = false, smartBusy = true)
+                "smart_off" -> n.copy(shuffle = false, smart = false)
                 else -> n
             }
         }
@@ -576,6 +580,13 @@ private fun MusicPlayer() {
         if (err != null) Toast.makeText(ctx, err, Toast.LENGTH_LONG).show()
     }
     val n = now
+    // ошибка умного перемешивания — один раз
+    var shownErr by remember { mutableStateOf("") }
+    LaunchedEffect(n?.smartError) {
+        val e = n?.smartError.orEmpty()
+        if (e.isNotBlank() && e != shownErr) Toast.makeText(ctx, e, Toast.LENGTH_LONG).show()
+        shownErr = e
+    }
     Box(Modifier.fillMaxSize().background(Bg)) {
         // фон — та же обложка, размытая и притушенная
         Crossfade(n?.image.orEmpty(), Modifier.fillMaxSize(), animationSpec = tween(800), label = "music-bg") { url ->
@@ -604,6 +615,9 @@ private fun MusicPlayer() {
                 val from = listOfNotNull(n.context.ifBlank { null }, if (!n.here && n.device.isNotBlank()) "на устройстве «${n.device}»" else null)
                 val st = starting
                 if (st != null) Text("Включаю «${st.title}»…", color = Accent, fontSize = 12.sp)
+                else if (n.smartBusy) Text("Умное перемешивание · подбираю похожие…", color = Accent, fontSize = 12.sp)
+                else if (n.smart) Text(listOfNotNull("Умное перемешивание", n.context.ifBlank { null }).joinToString("  ·  "),
+                    color = Accent, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 else if (from.isNotEmpty()) Text(from.joinToString("  ·  "), color = Mute, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(n.title, color = Ink, fontSize = 30.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     lineHeight = 36.sp, modifier = Modifier.padding(top = 6.dp))
@@ -622,7 +636,10 @@ private fun MusicPlayer() {
                     Text(mmss(n.duration), color = Mute, fontSize = 11.sp)
                 }
                 Row(Modifier.padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    RoundButton(44, on = n.shuffle, onClick = { act(if (n.shuffle) "shuffle_off" else "shuffle_on") }) { c -> PlayerIcon("shuffle", c) }
+                    // как в Spotify: выкл → перемешать → умное перемешивание → выкл
+                    RoundButton(44, on = n.shuffle || n.smart || n.smartBusy, onClick = {
+                        act(when { n.smart || n.smartBusy -> "smart_off"; n.shuffle -> "smart_on"; else -> "shuffle_on" })
+                    }) { c -> PlayerIcon(if (n.smart || n.smartBusy) "smart" else "shuffle", c) }
                     RoundButton(48, onClick = { act("previous") }) { c -> PlayerIcon("prev", c) }
                     RoundButton(64, Modifier.focusRequester(playFocus), big = true,
                         onClick = { if (!streaming) AidMusic.startStream(); act(if (n.playing) "pause" else "resume") }) { c -> PlayerIcon(if (n.playing) "pause" else "play", c) }
@@ -684,6 +701,17 @@ private fun PlayerIcon(kind: String, color: Color) {
                 drawRoundRect(color, p(.59f, .18f), androidx.compose.ui.geometry.Size(w * .17f, h * .64f), androidx.compose.ui.geometry.CornerRadius(w * .04f)) }
             "next" -> { tri(.16f, .72f); line(.82f, .22f, .82f, .78f) }
             "prev" -> { drawPath(Path().apply { moveTo(w * .84f, h * .2f); lineTo(w * .28f, h * .5f); lineTo(w * .84f, h * .8f); close() }, color); line(.18f, .22f, .18f, .78f) }
+            "smart" -> {
+                // перемешать + искорка сверху слева
+                line(.22f, .44f, .38f, .44f); line(.38f, .44f, .64f, .76f); line(.64f, .76f, .88f, .76f)
+                line(.22f, .76f, .38f, .76f); line(.38f, .76f, .64f, .44f); line(.64f, .44f, .88f, .44f)
+                line(.8f, .36f, .88f, .44f); line(.8f, .52f, .88f, .44f); line(.8f, .68f, .88f, .76f); line(.8f, .84f, .88f, .76f)
+                drawPath(Path().apply {
+                    moveTo(w * .2f, h * .04f); quadraticBezierTo(w * .22f, h * .2f, w * .36f, h * .22f)
+                    quadraticBezierTo(w * .22f, h * .24f, w * .2f, h * .4f); quadraticBezierTo(w * .18f, h * .24f, w * .04f, h * .22f)
+                    quadraticBezierTo(w * .18f, h * .2f, w * .2f, h * .04f); close()
+                }, color)
+            }
             "shuffle" -> {
                 line(.1f, .28f, .32f, .28f); line(.32f, .28f, .68f, .72f); line(.68f, .72f, .88f, .72f)
                 line(.1f, .72f, .32f, .72f); line(.32f, .72f, .68f, .28f); line(.68f, .28f, .88f, .28f)
