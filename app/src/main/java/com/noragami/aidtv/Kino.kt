@@ -359,7 +359,7 @@ private val PLEX_SORTS = listOf(
 )
 
 @Composable
-fun CatalogScreen(type: String, onOpen: (KpItem) -> Unit) {
+fun CatalogScreen(type: String, onOpen: (KpItem) -> Unit, entry: FocusRequester = remember { FocusRequester() }) {
     // kino.pub (если вошли) и библиотеки Plex этого типа — подразделами одной вкладки
     val pxSections by PlexStore.sections.collectAsState()
     LaunchedEffect(Unit) { PlexStore.load() }
@@ -385,6 +385,7 @@ fun CatalogScreen(type: String, onOpen: (KpItem) -> Unit) {
     var end by remember(t, sort, genre) { mutableStateOf(false) }
     var error by remember(t, sort, genre) { mutableStateOf("") }
     val grid = rememberLazyGridState()
+    val firstSeen by remember { derivedStateOf { grid.firstVisibleItemIndex } }
     val nearEnd by remember { derivedStateOf { (grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= grid.layoutInfo.totalItemsCount - 12 } }
     LaunchedEffect(t, sort, genre, page) {
         if (t.isBlank()) return@LaunchedEffect
@@ -444,7 +445,7 @@ fun CatalogScreen(type: String, onOpen: (KpItem) -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 itemsIndexedGrid(items) { i, it ->
-                    Box(Modifier.animateItem(fadeInSpec = tween(380, easing = Smooth), placementSpec = null, fadeOutSpec = tween(160))) {
+                    Box(Modifier.then(if (i == firstSeen) Modifier.focusRequester(entry) else Modifier).animateItem(fadeInSpec = tween(380, easing = Smooth), placementSpec = null, fadeOutSpec = tween(160))) {
                         CatalogPoster(it, i + 1) { onOpen(it) }
                     }
                 }

@@ -157,7 +157,7 @@ fun channelsIn(ctx: android.content.Context, all: List<TvChannel>, group: String
 }
 
 @Composable
-fun ChannelsScreen() {
+fun ChannelsScreen(entry: androidx.compose.ui.focus.FocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }) {
     val ctx = LocalContext.current
     val all by Iptv.channels.collectAsState()
     val status by Iptv.status.collectAsState()
@@ -190,6 +190,7 @@ fun ChannelsScreen() {
         val first = remember { androidx.compose.ui.focus.FocusRequester() }
         val scope = androidx.compose.runtime.rememberCoroutineScope()
         var focused by remember { mutableStateOf(-1) }
+        val firstSeen by remember { androidx.compose.runtime.derivedStateOf { grid.firstVisibleItemIndex } }
         LazyVerticalGrid(
             state = grid,
             modifier = Modifier.onPreviewKeyEvent { e ->
@@ -209,7 +210,8 @@ fun ChannelsScreen() {
             gridItems(shown, key = { it.key }) { ch ->
                 val i = shown.indexOf(ch)
                 TvChannelTile(ch, numbers[ch.key] ?: (i + 1), now, Modifier.onFocusChanged { if (it.hasFocus) focused = i }
-                    .then(if (i == 0) Modifier.focusRequester(first) else Modifier)) { TvActivity.play(ctx, shown, i, group) }
+                    .then(if (i == 0) Modifier.focusRequester(first) else Modifier)
+                    .then(if (i == firstSeen) Modifier.focusRequester(entry) else Modifier)) { TvActivity.play(ctx, shown, i, group) }
             }
         }
     }

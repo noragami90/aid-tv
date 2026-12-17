@@ -203,6 +203,7 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
     val list = rememberLazyListState()
     val heroRow = rememberLazyListState()
     val gridFocus = remember { FocusRequester() }   // первая карточка «Игр» и «Приложений»
+    val contentFocus = remember { FocusRequester() } // верхняя карточка на экране «Каналов», «Фильмов», «Сериалов»
     // «Домой» на пульте, когда Аид ТВ уже открыт: наверх «Главной», фокус на первую карточку
     LaunchedEffect(state.homeKey) {
         if (state.homeKey == 0) return@LaunchedEffect
@@ -308,9 +309,9 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
                         }
                     }
                 }
-                2 -> Box(Modifier.fillMaxSize().padding(start = RAIL)) { ChannelsScreen() }
-                3 -> Box(Modifier.fillMaxSize().padding(start = RAIL)) { CatalogScreen("movie", onOpen) }
-                4 -> Box(Modifier.fillMaxSize().padding(start = RAIL)) { CatalogScreen("serial", onOpen) }
+                2 -> Box(Modifier.fillMaxSize().padding(start = RAIL)) { ChannelsScreen(contentFocus) }
+                3 -> Box(Modifier.fillMaxSize().padding(start = RAIL)) { CatalogScreen("movie", onOpen, contentFocus) }
+                4 -> Box(Modifier.fillMaxSize().padding(start = RAIL)) { CatalogScreen("serial", onOpen, contentFocus) }
                 5 -> Box(Modifier.fillMaxSize().padding(start = RAIL)) { HistoryScreen(onOpen) }
                 6 -> Box(Modifier.fillMaxSize().padding(start = RAIL)) { GamesScreen(gridFocus) }
                 // «Приложения и сервисы» — как в Алиса ТВ: заголовок слева сверху и крупные плитки
@@ -338,6 +339,8 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
                     runCatching { state.heroReqs[state.hero.mod(state.heroReqs.size)].requestFocus() }.isSuccess ||
                         runCatching { state.heroReq.requestFocus() }.isSuccess
                 state.tab >= 6 -> runCatching { gridFocus.requestFocus() }.isSuccess
+                // «вправо» из меню — сразу на карточки, а не на ближайший фильтр
+                state.tab in 2..4 -> runCatching { contentFocus.requestFocus() }.isSuccess
                 else -> false
             }
         })
