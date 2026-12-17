@@ -34,6 +34,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -131,6 +132,7 @@ class HomeState {
     var homeKey by mutableIntStateOf(0)   // растёт на каждое нажатие «Домой» на пульте
     var railOpen by mutableStateOf(false) // фокус в меню слева
     var inHeroRow by mutableStateOf(false) // фокус в первом ряду главной
+    val settingsReq = FocusRequester() // «Настройки» в меню — сюда фокус после закрытия панели настроек
     val railReq = List(TABS.size) { FocusRequester() }
     val heroReq = FocusRequester()        // первая карточка первого ряда
 }
@@ -301,13 +303,21 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
                 4 -> Box(Modifier.fillMaxSize().padding(start = RAIL)) { CatalogScreen("serial", onOpen) }
                 5 -> Box(Modifier.fillMaxSize().padding(start = RAIL)) { HistoryScreen(onOpen) }
                 6 -> Box(Modifier.fillMaxSize().padding(start = RAIL)) { GamesScreen(gridFocus) }
+                // «Приложения и сервисы» — как в Алиса ТВ: заголовок слева сверху и крупные плитки
                 else -> LazyVerticalGrid(
-                    columns = GridCells.Adaptive(150.dp),
+                    columns = GridCells.Adaptive(190.dp),
                     modifier = Modifier.padding(start = RAIL),
-                    contentPadding = PaddingValues(start = SIDE, end = SIDE, top = 64.dp, bottom = 40.dp),
-                    horizontalArrangement = Arrangement.spacedBy(GAP),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
-                ) { gridItems(apps, key = { it.pkg }) { AppCard(it, if (it == apps.first()) Modifier.focusRequester(gridFocus) else Modifier) { launch(it) } } }
+                    contentPadding = PaddingValues(start = SIDE, end = SIDE, top = 28.dp, bottom = 40.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                        Text("Приложения и сервисы", color = Ink, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 6.dp))
+                    }
+                    gridItems(apps, key = { it.pkg }) {
+                        AppCard(it, Modifier.fillMaxWidth().aspectRatio(16f / 9f).then(if (it == apps.first()) Modifier.focusRequester(gridFocus) else Modifier), big = true) { launch(it) }
+                    }
+                }
             }
         }
         NavRail(state, onSettings, onEnter = {
@@ -353,7 +363,7 @@ fun NavRail(state: HomeState, onSettings: () -> Unit, onEnter: () -> Boolean) {
                 onEnter = onEnter, onClick = { state.tab = i; onEnter() })
         }
         Spacer(Modifier.weight(1.3f))
-        RailItem("Настройки", Glyph.Gear, current = false, open = open, req = remember { FocusRequester() },
+        RailItem("Настройки", Glyph.Gear, current = false, open = open, req = state.settingsReq,
             onFocus = { f -> if (f) focused = SETTINGS else if (focused == SETTINGS) focused = NONE },
             onEnter = onEnter, onClick = onSettings)
         val aid by AidEvents.state.collectAsState()
@@ -394,7 +404,7 @@ private fun RailItem(name: String, icon: Glyph, current: Boolean, open: Boolean,
     }
 }
 
-enum class Glyph { Search, Home, Tv, Movie, Serial, History, Games, Apps, Gear }
+enum class Glyph { Search, Home, Tv, Movie, Serial, History, Games, Apps, Gear, Wifi, Orb, Chevron, Play, Lines, Info }
 
 /** Значки меню — тонкой линией, рисуются сами (без библиотеки иконок). */
 @Composable
@@ -434,6 +444,18 @@ fun NavGlyph(g: Glyph, color: Color, modifier: Modifier) {
                     line(.5f + .31f * c, .5f + .31f * s, .5f + .45f * c, .5f + .45f * s)
                 }
             }
+            Glyph.Wifi -> {
+                for (r in listOf(.2f, .4f, .6f)) drawArc(color, 225f, 90f, false, p(.5f - r, .8f - r), androidx.compose.ui.geometry.Size(w * 2 * r, h * 2 * r), style = st)
+                drawCircle(color, w * .06f, p(.5f, .8f))
+            }
+            Glyph.Orb -> { drawCircle(color, w * .42f, p(.5f, .5f), style = st); drawCircle(color, w * .15f, p(.5f, .5f)) }
+            Glyph.Chevron -> { line(.32f, .12f, .7f, .5f); line(.7f, .5f, .32f, .88f) }
+            Glyph.Play -> {
+                drawCircle(color, w * .42f, p(.5f, .5f), style = st)
+                drawPath(androidx.compose.ui.graphics.Path().apply { moveTo(w * .42f, h * .34f); lineTo(w * .67f, h * .5f); lineTo(w * .42f, h * .66f); close() }, color)
+            }
+            Glyph.Lines -> { for (y in listOf(.25f, .5f, .75f)) { drawCircle(color, w * .055f, p(.14f, y)); line(.32f, y, .9f, y) } }
+            Glyph.Info -> { drawCircle(color, w * .42f, p(.5f, .5f), style = st); drawCircle(color, w * .055f, p(.5f, .3f)); line(.5f, .45f, .5f, .72f) }
         }
     }
 }
@@ -655,14 +677,19 @@ fun ChannelCard(it: Channel) {
 }
 
 @Composable
-fun AppCard(app: TvApp, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun AppCard(app: TvApp, modifier: Modifier = Modifier, big: Boolean = false, onClick: () -> Unit) {
     val banner = remember(app.pkg) { app.banner?.toBitmap(320, 180)?.asImageBitmap() }
-    val icon = remember(app.pkg) { if (banner == null) app.icon?.toBitmap(96, 96)?.asImageBitmap() else null }
-    Tile(onClick, modifier.width(150.dp).height(84.dp), radius = 10) {
-        if (banner != null) {
-            Image(banner, app.label, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        } else {
-            Row(Modifier.fillMaxSize().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+    val icon = remember(app.pkg) { if (banner == null) app.icon?.toBitmap(144, 144)?.asImageBitmap() else null }
+    Tile(onClick, modifier.width(150.dp).height(84.dp), radius = if (big) 14 else 10, scale = if (big) 1.06f else 1.1f) {
+        when {
+            banner != null -> Image(banner, app.label, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            // крупная плитка: значок по центру, название под ним
+            big -> Column(Modifier.fillMaxSize().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                icon?.let { Image(it, null, Modifier.size(44.dp)) }
+                Spacer(Modifier.height(10.dp))
+                Text(app.label, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            else -> Row(Modifier.fillMaxSize().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 icon?.let { Image(it, null, Modifier.size(32.dp)) }
                 Spacer(Modifier.width(10.dp))
                 Text(app.label, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)

@@ -97,39 +97,3 @@ fun PlexLoginScreen(onDone: () -> Unit) {
         }
     }
 }
-
-/** Блок Plex в настройках: вход/выход и выбор сервера, если их несколько. */
-@Composable
-fun PlexSettings(onLogin: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var on by remember { mutableStateOf(Plex.loggedIn) }
-    var servers by remember { mutableStateOf(emptyList<PxServer>()) }
-    var status by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf(Plex.serverName) }
-    LaunchedEffect(on) { if (on) servers = runCatching { Plex.servers() }.getOrDefault(emptyList()) }
-    Panel(Modifier.fillMaxWidth()) {
-        Label("Plex")
-        Text(when {
-            !on -> "Не подключено. Фильмы и сериалы с вашего сервера Plex появятся на главной, в каталоге и поиске."
-            Plex.ready -> "Вход выполнен · сервер «$name»" + if (Plex.isLocal) " в домашней сети." else " через интернет."
-            else -> "Вход выполнен, но сервер не отвечает — он включён?"
-        }, color = Ink, fontSize = 17.sp)
-        if (status.isNotBlank()) Text(status, color = Mute, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (!on) TextTile("Войти", onLogin)
-            else {
-                // несколько серверов — можно выбрать; сервер не отвечает — можно проверить снова
-                if (servers.size > 1 || !Plex.ready) for (s in servers.take(3)) {
-                    TextTile(if (s.name == name) "Проверить «${s.name}»" else "Сервер «${s.name}»") {
-                        status = "Подключаюсь к «${s.name}»…"
-                        scope.launch {
-                            status = if (Plex.connect(s)) { name = s.name; PlexStore.load(force = true); "Готово" } else "«${s.name}» не отвечает"
-                        }
-                    }
-                }
-                TextTile("Выйти") { Plex.logout(); PlexStore.clear(); on = false; servers = emptyList(); status = "" }
-            }
-        }
-    }
-}

@@ -131,10 +131,15 @@ class MainActivity : ComponentActivity() {
                 val top = stack.lastOrNull()
                 Box(Modifier.fillMaxSize().background(Bg)) {
                     when (top) {
-                        null -> HomeScreen(home, onSettings = { stack += Screen.Settings }, onLogin = { stack += Screen.Login }, onYoutube = { stack += Screen.YtLogin }, onNetflix = { stack += Screen.NfLogin },
-                            onPlex = { stack += Screen.PlexLogin }, onEditApps = { stack += Screen.AppsEdit }, onOpen = { stack += Screen.Details(it) })
-                        Screen.Settings -> SettingsScreen(onBack = { stack.removeLastOrNull() }, onLogin = { stack += Screen.Login }, onYoutube = { stack += Screen.YtLogin }, onNetflix = { stack += Screen.NfLogin },
-                            onPlex = { stack += Screen.PlexLogin })
+                        // настройки — панелью справа поверх главной, как в Алиса ТВ
+                        null, Screen.Settings -> {
+                            HomeScreen(home, onSettings = { stack += Screen.Settings }, onLogin = { stack += Screen.Login }, onYoutube = { stack += Screen.YtLogin }, onNetflix = { stack += Screen.NfLogin },
+                                onPlex = { stack += Screen.PlexLogin }, onEditApps = { stack += Screen.AppsEdit }, onOpen = { stack += Screen.Details(it) })
+                            if (top == Screen.Settings) SettingsScreen(
+                                onBack = { runCatching { home.settingsReq.requestFocus() }; stack.removeLastOrNull() },
+                                onLogin = { stack += Screen.Login }, onYoutube = { stack += Screen.YtLogin }, onNetflix = { stack += Screen.NfLogin },
+                                onPlex = { stack += Screen.PlexLogin })
+                        }
                         Screen.Login -> LoginScreen(onDone = { stack.clear() })
                         Screen.PlexLogin -> PlexLoginScreen(onDone = { stack.clear() })
                         Screen.YtLogin -> YtLoginScreen(onDone = { stack.clear() })
@@ -213,119 +218,5 @@ fun openTvSettings(ctx: android.content.Context, action: String = Settings.ACTIO
         Intent().setClassName("com.android.tv.settings", "com.android.tv.settings.MainSettings"))
     for (i in tries) {
         try { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return } catch (_: Exception) {}
-    }
-}
-
-@Composable
-fun SettingsScreen(onBack: () -> Unit, onLogin: () -> Unit, onYoutube: () -> Unit, onNetflix: () -> Unit, onPlex: () -> Unit) {
-    val ctx = LocalContext.current
-    val prefs = remember { Prefs(ctx) }
-    var host by remember { mutableStateOf(prefs.host) }
-    var overlayOk by remember { mutableStateOf(Settings.canDrawOverlays(ctx)) }
-    var note by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) { while (true) { overlayOk = Settings.canDrawOverlays(ctx); delay(2_000) } }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 56.dp, vertical = 36.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        Text("Настройки", color = Ink, fontSize = 30.sp)
-        Panel(Modifier.fillMaxWidth()) {
-            Label("Телевизор")
-            androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextTile("Настройки телевизора") { openTvSettings(ctx) }
-                TextTile("Wi-Fi и сеть") { openTvSettings(ctx, Settings.ACTION_WIFI_SETTINGS) }
-            }
-        }
-        Panel(Modifier.fillMaxWidth()) {
-            Label("Адрес Аида (Pi)")
-            BasicTextField(
-                value = host, onValueChange = { host = it }, singleLine = true,
-                textStyle = TextStyle(color = Ink, fontSize = 22.sp), cursorBrush = SolidColor(Accent),
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Surf2).padding(14.dp),
-            )
-            Spacer(Modifier.height(12.dp))
-            TextTile("Сохранить") {
-                prefs.host = host
-                AidEvents.start(prefs.host)
-                note = "Сохранено: ${prefs.host}"
-            }
-            if (note.isNotBlank()) Text(note, color = Mute, fontSize = 16.sp)
-        }
-        Panel(Modifier.fillMaxWidth()) {
-            Label("Аид поверх других приложений")
-            Text(if (overlayOk) "Разрешено — ответы Аида видны и в Netflix, и в YouTube."
-                 else "Не разрешено. На телевизоре: Настройки → Приложения → Специальный доступ → Поверх других приложений → Аид ТВ. " +
-                      "Если такого пункта нет — с компьютера: adb shell appops set ${ctx.packageName} SYSTEM_ALERT_WINDOW allow",
-                color = if (overlayOk) Ink else Mute, fontSize = 17.sp)
-            if (!overlayOk) {
-                Spacer(Modifier.height(12.dp))
-                TextTile("Открыть разрешение") {
-                    try {
-                        ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")))
-                    } catch (_: ActivityNotFoundException) {
-                        note = "На этом телевизоре окна разрешений нет — нужна команда adb выше."
-                    }
-                }
-            }
-        }
-        Panel(Modifier.fillMaxWidth()) {
-            Label("kino.pub")
-            var inKp by remember { mutableStateOf(KinoPub.loggedIn) }
-            Text(if (inKp) "Вход выполнен." else "Не подключено.", color = Ink, fontSize = 17.sp)
-            Spacer(Modifier.height(12.dp))
-            if (inKp) TextTile("Выйти") { KinoPub.logout(); KinoStore.rows.value = null; inKp = false }
-            else TextTile("Войти", onLogin)
-        }
-        PlexSettings(onPlex)
-        Panel(Modifier.fillMaxWidth()) {
-            Label("YouTube")
-            var inYt by remember { mutableStateOf(YouTube.loggedIn) }
-            Text(when { inYt -> "Вход выполнен — на главной ряд «Новое в подписках»."; YouTube.configured -> "Не подключено."
-                else -> "В этой сборке нет ключа доступа к YouTube." }, color = Ink, fontSize = 17.sp)
-            Spacer(Modifier.height(12.dp))
-            if (inYt) TextTile("Выйти") { YouTube.logout(); inYt = false }
-            else if (YouTube.configured) TextTile("Войти", onYoutube)
-        }
-        Panel(Modifier.fillMaxWidth()) {
-            Label("Netflix")
-            var inNf by remember { mutableStateOf(Netflix.loggedIn) }
-            Text(if (inNf) "Вход выполнен — на главной ряд «Недавно смотрели»." else "Не подключено.", color = Ink, fontSize = 17.sp)
-            Spacer(Modifier.height(12.dp))
-            if (inNf) TextTile("Выйти") { Netflix.logout(); inNf = false } else TextTile("Войти на netflix.com", onNetflix)
-        }
-        Panel(Modifier.fillMaxWidth()) {
-            Label("IPTV")
-            var pl by remember { mutableStateOf(prefs.playlistUrl) }
-            var ep by remember { mutableStateOf(prefs.epgUrl) }
-            val chs by Iptv.channels.collectAsState()
-            val st by Iptv.status.collectAsState()
-            val est by Iptv.epgStatus.collectAsState()
-            val epg by Iptv.epg.collectAsState()
-            Text("Ссылка на плейлист M3U", color = Mute, fontSize = 14.sp)
-            BasicTextField(
-                value = pl, onValueChange = { pl = it }, singleLine = true,
-                textStyle = TextStyle(color = Ink, fontSize = 16.sp), cursorBrush = SolidColor(Accent),
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Surf2).padding(12.dp),
-            )
-            Spacer(Modifier.height(8.dp))
-            Text("Программа передач XMLTV (пусто — из плейлиста)", color = Mute, fontSize = 14.sp)
-            BasicTextField(
-                value = ep, onValueChange = { ep = it }, singleLine = true,
-                textStyle = TextStyle(color = Ink, fontSize = 16.sp), cursorBrush = SolidColor(Accent),
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Surf2).padding(12.dp),
-            )
-            Spacer(Modifier.height(12.dp))
-            TextTile("Сохранить и обновить") { prefs.playlistUrl = pl; prefs.epgUrl = ep; Iptv.load(force = true) }
-            Spacer(Modifier.height(8.dp))
-            Text(listOf(
-                st.ifBlank { if (chs.isEmpty()) "Каналов нет" else "Каналов: ${chs.size}" },
-                est.ifBlank { if (epg.isEmpty()) "" else "программа передач: ${epg.size} каналов" },
-            ).filter { it.isNotBlank() }.joinToString(" · "), color = Ink, fontSize = 15.sp)
-            if (pl.isBlank()) Text("Без ссылки берётся файл: ${Iptv.localFile().path}", color = Dim, fontSize = 12.sp)
-        }
-        Panel(Modifier.fillMaxWidth()) {
-            Label("Главный экран")
-            Text("Чтобы кнопка Home вела в Аид ТВ, выберите его при первом нажатии Home. Если телевизор не спрашивает — " +
-                 "это включается по ADB (подскажет Аид-помощник на компьютере).", color = Mute, fontSize = 17.sp)
-        }
-        Text("Версия ${ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName}", color = Mute, fontSize = 14.sp)
-        TextTile("Назад", onBack)
     }
 }
