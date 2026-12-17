@@ -160,7 +160,14 @@ object AidEvents {
         when (m.optString("type")) {
             "hello" -> {
                 _state.value = m.optString("state", "offline")
-                m.optJSONArray("dialog")?.let { d -> if (d.length() > 0) _turn.value = turn(d.getJSONObject(d.length() - 1)) }
+                // в приветствии — история разговора; последнюю реплику показываем, только если она свежая
+                // (id — время реплики в мс). Иначе после перезагрузки ТВ всплывал давний ответ Аида.
+                m.optJSONArray("dialog")?.let { d ->
+                    if (d.length() > 0) {
+                        val t = turn(d.getJSONObject(d.length() - 1))
+                        if (kotlin.math.abs(System.currentTimeMillis() - t.id) < 60_000) _turn.value = t
+                    }
+                }
                 m.optJSONObject("media")?.let { _media.value = media(it) }
                 m.optJSONArray("timers")?.let { _timers.value = timers(it) }
                 _missed.value = m.optInt("missed", 0)
