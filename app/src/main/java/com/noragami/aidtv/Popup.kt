@@ -19,7 +19,7 @@ import android.widget.TextView
  * выбранный пункт с галочкой, пункт в фокусе — белый. Вместо системного AlertDialog.
  */
 object TvPicker {
-    fun show(act: Activity, title: String, items: List<String>, checked: Int, gravity: Int = Gravity.TOP or Gravity.END, onPick: (Int) -> Unit) {
+    fun show(act: Activity, title: String, items: List<String>, checked: Int, place: Int = Gravity.TOP or Gravity.END, onPick: (Int) -> Unit) {
         val d = act.resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
         val dlg = Dialog(act)
@@ -67,7 +67,7 @@ object TvPicker {
         dlg.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setLayout(dp(280), ViewGroup.LayoutParams.WRAP_CONTENT)
-            setGravity(gravity)
+            setGravity(place)
             attributes = attributes.apply { x = dp(24); y = dp(56); dimAmount = .25f }
         }
         dlg.show()
