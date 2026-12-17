@@ -366,6 +366,15 @@ fun NavRail(state: HomeState, onSettings: () -> Unit, onEnter: () -> Boolean) {
     LaunchedEffect(open) { state.railOpen = open }
     // вкладка меняется, когда фокус задержался на пункте, — как в Алиса ТВ, без нажатия OK
     LaunchedEffect(focused) { if (focused >= 0 && focused != state.tab) { delay(260); state.tab = focused } }
+    // меню само прячется, если в нём ничего не нажимают: фокус уходит на содержимое вкладки.
+    // В «Поиске» не прячем — справа там поле ввода, и фокус на нём открыл бы клавиатуру.
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    LaunchedEffect(focused, state.covered) {
+        if (focused == NONE || state.covered) return@LaunchedEffect
+        delay(RAIL_IDLE_MS)
+        if (state.tab == 0 || state.covered) return@LaunchedEffect
+        if (!onEnter()) focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Right)
+    }
     val shadeA by animateFloatAsState(if (open) 1f else 0f, tween(300, easing = Smooth), label = "rail-shade")
     Box(Modifier.fillMaxHeight().width(460.dp).graphicsLayer { alpha = shadeA }
         .background(Brush.horizontalGradient(0f to Bg.copy(alpha = .97f), .45f to Bg.copy(alpha = .88f), 1f to Bg.copy(alpha = 0f))))
@@ -392,6 +401,7 @@ fun NavRail(state: HomeState, onSettings: () -> Unit, onEnter: () -> Boolean) {
 }
 
 private const val NONE = -2
+private const val RAIL_IDLE_MS = 5_000L   // через сколько меню прячется само
 private const val SETTINGS = -1
 
 @OptIn(ExperimentalTvMaterial3Api::class)
