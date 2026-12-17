@@ -136,7 +136,8 @@ data class HeroView(
 class StartScroll(private val startPx: Float) : androidx.compose.foundation.gestures.BringIntoViewSpec {
     @Suppress("OVERRIDE_DEPRECATION")
     override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> = tween(340, easing = Smooth)
-    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = offset - startPx
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+        (offset - startPx).also { android.util.Log.d("AidScroll", "row off=$offset size=$size cont=$containerSize -> $it") }
 }
 
 /** Главная по вертикали: ряд в фокусе встаёт под часы; в первом ряду — наверх, к герою (это делает сам ряд). */
@@ -145,7 +146,7 @@ private class HomeScroll(private val state: HomeState, private val topPx: Float)
     @Suppress("OVERRIDE_DEPRECATION")
     override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> = tween(420, easing = Smooth)
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
-        if (state.inHeroRow) 0f else offset - topPx
+        (if (state.inHeroRow) 0f else offset - topPx).also { android.util.Log.d("AidScroll", "col hero=${state.inHeroRow} off=$offset size=$size cont=$containerSize -> $it") }
 }
 
 private suspend fun toTop(list: androidx.compose.foundation.lazy.LazyListState) {
