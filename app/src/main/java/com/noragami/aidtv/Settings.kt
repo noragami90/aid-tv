@@ -84,16 +84,19 @@ fun SettingsScreen(onBack: () -> Unit, onLogin: () -> Unit, onYoutube: () -> Uni
     var overlayOk by remember { mutableStateOf(Settings.canDrawOverlays(ctx)) }
     LaunchedEffect(Unit) { while (true) { overlayOk = Settings.canDrawOverlays(ctx); delay(2_000) } }
     val open = { p: SetPage -> from = null; page = p }
-    BackHandler { if (page == SetPage.Root) onBack() else { from = page; page = SetPage.Root } }
+    // фокус заперт в панели, пока она открыта; при закрытии отпускаем — чтобы он вернулся в меню
+    val leaving = remember { booleanArrayOf(false) }
+    val close = { leaving[0] = true; onBack() }
+    BackHandler { if (page == SetPage.Root) close() else { from = page; page = SetPage.Root } }
 
     Box(Modifier.fillMaxSize()) {
         // экран под панелью виден, но притушен; касание мимо панели — закрыть
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = .3f), 1f to Color.Black.copy(alpha = .72f))).tap(onBack))
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = .3f), 1f to Color.Black.copy(alpha = .72f))).tap(close))
         Box(
             Modifier.align(Alignment.CenterEnd).padding(14.dp).width(372.dp).fillMaxHeight()
                 .clip(RoundedCornerShape(22.dp)).background(PanelBg)
                 // фокус не уходит из панели на главную под ней
-                .focusProperties { exit = { FocusRequester.Cancel } }.focusGroup(),
+                .focusProperties { exit = { if (leaving[0]) FocusRequester.Default else FocusRequester.Cancel } }.focusGroup(),
         ) {
             AnimatedContent(
                 page, label = "set-page",
