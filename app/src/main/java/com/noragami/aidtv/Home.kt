@@ -67,6 +67,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -112,6 +113,14 @@ private val ROW1_H = 154.dp          // первый ряд: карточка в
 val TABS = listOf("Поиск", "Главная", "Каналы", "Фильмы", "Сериалы", "История", "Игры", "Приложения")
 private val ICONS = listOf(Glyph.Search, Glyph.Home, Glyph.Tv, Glyph.Movie, Glyph.Serial, Glyph.History, Glyph.Games, Glyph.Apps)
 private val Smooth = FastOutSlowInEasing
+// карточки, уехавшие влево, гаснут под меню, а не торчат из-под значков
+private fun Modifier.fadeUnderRail(): Modifier = this
+    .graphicsLayer(compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen)
+    .drawWithContent {
+        drawContent()
+        val a = (RAIL * .7f).toPx(); val b = (HOME_START - 8.dp).toPx()
+        drawRect(Brush.horizontalGradient(0f to Color.Transparent, a / size.width to Color.Transparent, b / size.width to Color.Black), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+    }
 // прокрутка рядов — пружиной без отскока: цель пересчитывается каждый кадр, tween от этого «ползёт»
 private val GLIDE = androidx.compose.animation.core.spring<Float>(dampingRatio = 1f, stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow)
 
@@ -258,7 +267,7 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
                     Backdrop(heroes[hi].tint, heroes[hi].image, Modifier.fillMaxSize().graphicsLayer { alpha = .25f + .75f * fade })
                     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides colSpec) {
                         val live = remember(tvList) { Iptv.homeRow() }
-                        LazyColumn(state = list, contentPadding = PaddingValues(bottom = 60.dp)) {
+                        LazyColumn(state = list, contentPadding = PaddingValues(bottom = 60.dp), modifier = Modifier.fadeUnderRail()) {
                             item { HeroInfo(heroes, hi, Modifier.graphicsLayer { alpha = fade }) }
                             item { HeroRow(heroes, state, heroRow) { scope.launch { toTop(list) } } }
                             item { HomeShelf("Приложения") { items(homeApps, key = { it.pkg }) { AppCard(it) { launch(it) } }; item { EditAppsCard(onEditApps) } } }
