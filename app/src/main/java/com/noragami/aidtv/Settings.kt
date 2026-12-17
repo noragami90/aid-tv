@@ -127,8 +127,10 @@ fun SettingsScreen(onBack: () -> Unit, onLogin: () -> Unit, onYoutube: () -> Uni
                                 item { SetItem("Понятно", glyph = Glyph.Home, req = first) { from = page; page = SetPage.Root } }
                             }
                             SetPage.About -> {
-                                val v = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty() }
-                                item { SetItem("Аид ТВ", "Версия $v", Glyph.Info, first) {} }
+                                item {
+                                    val v = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty() }
+                                    SetItem("Аид ТВ", "Версия $v", Glyph.Info, first) {}
+                                }
                                 item { SetNote("Главный экран телевизора для Аида: kino.pub, Plex, YouTube, Netflix, IPTV и голосовой помощник.") }
                             }
                         }
