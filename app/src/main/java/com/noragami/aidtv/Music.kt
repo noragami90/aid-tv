@@ -328,8 +328,12 @@ fun MusicScreen(entry: FocusRequester) {
     }
     fun play(c: AidMusic.Card, row: List<AidMusic.Card> = emptyList()) = AidMusic.start(ctx, c, row)
     var searching by remember { mutableStateOf(false) }
+    var fromSearch by remember { mutableStateOf(false) }
+    val pillFocus = remember { FocusRequester() }
+    // вернулись из поиска — фокус обратно на «Найти», а не в меню
+    LaunchedEffect(searching) { if (!searching && fromSearch) { delay(120); runCatching { pillFocus.requestFocus() } } }
     if (searching) {
-        androidx.activity.compose.BackHandler { searching = false }
+        androidx.activity.compose.BackHandler { fromSearch = true; searching = false }
         MusicSearch { c, row -> play(c, row) }
         return
     }
@@ -340,7 +344,7 @@ fun MusicScreen(entry: FocusRequester) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Музыка", color = Ink, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.width(18.dp))
-                    SearchPill { searching = true }
+                    SearchPill(Modifier.focusRequester(pillFocus)) { searching = true }
                 }
                 Text("Ваш Spotify · звук на телевизоре", color = Mute, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
             }
@@ -433,11 +437,11 @@ private fun MusicSearch(onPlay: (AidMusic.Card, List<AidMusic.Card>) -> Unit) {
 /** «Поиск» — таблетка рядом с заголовком, как в Алиса ТВ: тёмная, в фокусе белая. */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun SearchPill(onClick: () -> Unit) {
+private fun SearchPill(modifier: Modifier = Modifier, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
     Surface(
         onClick = onClick,
-        modifier = Modifier.onFocusChanged { f = it.isFocused }.tap(onClick),
+        modifier = modifier.onFocusChanged { f = it.isFocused }.tap(onClick),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
         colors = ClickableSurfaceDefaults.colors(containerColor = Surf, contentColor = Ink, focusedContainerColor = Ink, focusedContentColor = Bg),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
