@@ -200,6 +200,15 @@ object AidMusic {
             j.optString("error"))
     }
 
+    /** Поиск по каталогу Spotify: ряды «Треки», «Исполнители», «Альбомы», «Плейлисты». */
+    suspend fun search(q: String): Pair<List<Section>, String> {
+        val j = runCatching { get("/api/tv/music/search?q=" + java.net.URLEncoder.encode(q, "UTF-8")) }
+            .getOrElse { return emptyList<Section>() to "Нет связи с Аидом" }
+        val secs = j.optJSONArray("sections")
+        return (0 until (secs?.length() ?: 0)).mapNotNull { i -> secs!!.optJSONObject(i)?.let { Section(it.optString("title"), cards(it.optJSONArray("items"))) } }
+            .filter { it.items.isNotEmpty() } to j.optString("error")
+    }
+
     suspend fun refreshNow() {
         val j = runCatching { get("/api/tv/music/now") }.getOrNull() ?: return
         if (j.has("error") && !j.has("title")) { _now.value = null; return }
@@ -318,6 +327,12 @@ fun MusicScreen(entry: FocusRequester) {
         while (true) { AidMusic.refreshNow(); delay(5_000) }
     }
     fun play(c: AidMusic.Card, row: List<AidMusic.Card> = emptyList()) = AidMusic.start(ctx, c, row)
+    var searching by remember { mutableStateOf(false) }
+    if (searching) {
+        androidx.activity.compose.BackHandler { searching = false }
+        MusicSearch { c, row -> play(c, row) }
+        return
+    }
     val h = home
     LazyColumn(contentPadding = PaddingValues(top = 28.dp, bottom = 50.dp)) {
         item {
@@ -346,6 +361,7 @@ fun MusicScreen(entry: FocusRequester) {
                     LaunchedEffect(showNow) { if (showNow) rowState.animateScrollToItem(0) }
                     LazyRow(state = rowState, contentPadding = PaddingValues(start = 36.dp, end = 36.dp, top = 10.dp, bottom = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        item(key = "search") { SearchCard { searching = true } }
                         if (showNow && n != null) item(key = "now") {
                             NowCard(n, Modifier.focusRequester(entry)) { ctx.startActivity(Intent(ctx, MusicActivity::class.java)) }
                         }
@@ -362,6 +378,61 @@ fun MusicScreen(entry: FocusRequester) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** Поиск в разделе «Музыка»: та же клавиатура, что в общем поиске, результаты — рядами. */
+@Composable
+private fun MusicSearch(onPlay: (AidMusic.Card, List<AidMusic.Card>) -> Unit) {
+    var q by remember { mutableStateOf("") }
+    var now by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var found by remember { mutableStateOf(emptyList<AidMusic.Section>()) }
+    var status by remember { mutableStateOf("") }
+    val firstKey = remember { FocusRequester() }
+    LaunchedEffect(q, now) {
+        if (q.trim().length < 2) { found = emptyList(); status = ""; return@LaunchedEffect }
+        if (now == 0) delay(700)
+        status = "Ищу…"
+        val (secs, err) = AidMusic.search(q.trim())
+        found = secs
+        status = when { err.isNotBlank() -> err; secs.isEmpty() -> "Ничего не нашлось"; else -> "" }
+        now = 0
+    }
+    LaunchedEffect(Unit) { delay(80); runCatching { firstKey.requestFocus() } }
+    LazyColumn(contentPadding = PaddingValues(top = 24.dp, bottom = 50.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        item {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    NavGlyph(Glyph.Search, if (q.isEmpty()) Mute else Ink, Modifier.size(18.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(q.ifEmpty { "Песня, исполнитель, альбом" }, color = if (q.isEmpty()) Mute else Ink, fontSize = 21.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text(status.ifBlank { if (q.isEmpty()) "поиск по всему Spotify" else " " }, color = Dim, fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+                SearchKeyboard(q, { q = it }, { now++ }, firstKey)
+                Spacer(Modifier.height(14.dp))
+            }
+        }
+        found.forEach { s ->
+            item(key = "found-" + s.title) {
+                Box(Modifier.fillMaxWidth()) {
+                    Shelf(s.title, 36.dp) {
+                        itemsIndexed(s.items, key = { i, c -> c.uri + i }) { _, c -> CoverCard(c) { onPlay(c, s.items) } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchCard(onClick: () -> Unit) {
+    Tile(onClick, Modifier.width(110.dp).height(150.dp), radius = 16, scale = 1.05f) {
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            NavGlyph(Glyph.Search, Ink, Modifier.size(28.dp))
+            Text("Поиск", fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
         }
     }
 }

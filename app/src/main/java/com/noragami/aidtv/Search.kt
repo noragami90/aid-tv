@@ -56,7 +56,6 @@ fun SearchScreen(onOpen: (KpItem) -> Unit, autoFocus: Boolean = true) {
     var found by remember { mutableStateOf(emptyList<KpItem>()) }
     var status by remember { mutableStateOf("") }
     var now by remember { mutableIntStateOf(0) } // «Найти» — искать сразу, без паузы
-    var layout by remember { mutableIntStateOf(0) } // 0 — русские, 1 — латиница, 2 — цифры
     val firstKey = remember { FocusRequester() }
     val grid = rememberLazyGridState()
     LaunchedEffect(q, now) {
@@ -78,25 +77,7 @@ fun SearchScreen(onOpen: (KpItem) -> Unit, autoFocus: Boolean = true) {
         }
         Text(status.ifBlank { if (q.isEmpty()) "фильмы и сериалы kino.pub и Plex" else " " }, color = Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
         Spacer(Modifier.height(12.dp))
-        val rows = when (layout) { 1 -> EN; 2 -> NUM; else -> RU }
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            rows.forEachIndexed { r, letters ->
-                Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-                    letters.forEachIndexed { i, c ->
-                        Key(c.toString(), req = if (r == 0 && i == 0) firstKey else null) { if (q.length < 60) q += c.lowercaseChar() }
-                    }
-                    when (r) {
-                        0 -> Key("", 52.dp, erase = true) { q = q.dropLast(1) }
-                        1 -> Key(if (layout == 1) "RU" else "EN", 52.dp) { layout = if (layout == 1) 0 else 1 }
-                        else -> {
-                            Key("пробел", 96.dp) { if (q.isNotEmpty() && !q.endsWith(" ")) q += " " }
-                            Key("НАЙТИ", 72.dp) { if (q.trim().length >= 2) now++ }
-                            Key(if (layout == 2) "АБВ" else "&123", 60.dp) { layout = if (layout == 2) 0 else 2 }
-                        }
-                    }
-                }
-            }
-        }
+        SearchKeyboard(q, { q = it }, { now++ }, firstKey)
         Box(Modifier.fillMaxWidth().weight(1f)) {
             if (q.isEmpty()) Text("Наберите название — результаты появятся ниже", color = Dim, fontSize = 13.sp,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 28.dp))
@@ -105,6 +86,31 @@ fun SearchScreen(onOpen: (KpItem) -> Unit, autoFocus: Boolean = true) {
     }
     // из меню слева вкладка открывается без фокуса — он остаётся в меню
     LaunchedEffect(Unit) { if (autoFocus) { delay(60); runCatching { firstKey.requestFocus() } } }
+}
+
+/** Экранная клавиатура как в Алисе: русские буквы, латиница, цифры; «Найти» — искать сразу. */
+@Composable
+fun SearchKeyboard(q: String, onQ: (String) -> Unit, onFind: () -> Unit, firstKey: FocusRequester) {
+    var layout by remember { mutableIntStateOf(0) } // 0 — русские, 1 — латиница, 2 — цифры
+    val rows = when (layout) { 1 -> EN; 2 -> NUM; else -> RU }
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        rows.forEachIndexed { r, letters ->
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                letters.forEachIndexed { i, c ->
+                    Key(c.toString(), req = if (r == 0 && i == 0) firstKey else null) { if (q.length < 60) onQ(q + c.lowercaseChar()) }
+                }
+                when (r) {
+                    0 -> Key("", 52.dp, erase = true) { onQ(q.dropLast(1)) }
+                    1 -> Key(if (layout == 1) "RU" else "EN", 52.dp) { layout = if (layout == 1) 0 else 1 }
+                    else -> {
+                        Key("пробел", 96.dp) { if (q.isNotEmpty() && !q.endsWith(" ")) onQ("$q ") }
+                        Key("НАЙТИ", 72.dp) { if (q.trim().length >= 2) onFind() }
+                        Key(if (layout == 2) "АБВ" else "&123", 60.dp) { layout = if (layout == 2) 0 else 2 }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** Клавиша: прозрачная, в фокусе — белая «таблетка» с тёмной буквой, как в Алисе. */
