@@ -71,6 +71,8 @@ object TvPicker {
             attributes = attributes.apply { x = dp(24); y = dp(56); dimAmount = .25f }
         }
         dlg.show()
+        // окно списка не должно вытаскивать строку состояния (на планшете), плеер — во весь экран
+        dlg.window?.let { w -> androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).hide(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
         first?.requestFocus()
     }
 }
