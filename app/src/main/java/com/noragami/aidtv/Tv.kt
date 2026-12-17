@@ -93,6 +93,60 @@ fun TvChannelCard(ch: TvChannel, now: Long, modifier: Modifier = Modifier, onCli
     }
 }
 
+/** Сколько осталось до конца передачи: «Ещё 50 мин», «Ещё 1 ч 23 мин». */
+fun remainText(p: Prog, now: Long): String {
+    val left = ((p.stop - now) / 60_000).coerceAtLeast(0)
+    val h = left / 60; val m = left % 60
+    return when { h == 0L -> "Ещё $m мин"; m == 0L -> "Ещё $h ч"; else -> "Ещё $h ч $m мин" }
+}
+
+/** Приглушённый цвет канала (по имени) — для верха карточки, если нет кадра передачи. */
+private fun channelTint(ch: TvChannel): Color =
+    Color.hsv(((ch.name.hashCode() and 0x7fffffff) % 360).toFloat(), .38f, .40f)
+
+/**
+ * Карточка сетки «Каналы» — как в Алиса ТВ: сверху кадр передачи (или цвет канала), по центру круглое лого
+ * и крупное название, внизу «Ещё N мин», что идёт и полоска прогресса; номер канала в углу.
+ */
+@Composable
+fun TvChannelTile(ch: TvChannel, number: Int, now: Long, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val epg by Iptv.epg.collectAsState()
+    val prog = remember(epg, now, ch.key) { Iptv.now(ch, now) }
+    val art by produceState<String?>(null, prog?.title) { value = prog?.let { Iptv.art(it) } }
+    Tile(onClick, modifier.fillMaxWidth().height(182.dp), radius = 12, scale = 1.06f) {
+        Box(Modifier.fillMaxSize()) {
+            // верх карточки: кадр передачи плавно уходит в тёмный низ
+            Box(Modifier.fillMaxWidth().height(80.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(channelTint(ch), Surf)))) {
+                art?.let { AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
+                    0f to Color.Transparent, .55f to Color.Transparent, 1f to Surf)))
+            }
+            Text("$number", color = Ink, fontSize = 9.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(8.dp).clip(RoundedCornerShape(5.dp))
+                    .background(Color.Black.copy(alpha = .5f)).padding(horizontal = 5.dp, vertical = 1.dp))
+            Column(Modifier.fillMaxSize().padding(top = 58.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Surf2), contentAlignment = Alignment.Center) {
+                    if (ch.logo.isNotBlank()) AsyncImage(ch.logo, ch.name, Modifier.fillMaxSize().padding(7.dp), contentScale = ContentScale.Fit)
+                    else Text(ch.name.take(2), color = Mute, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+                Text(ch.name, color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 15.sp,
+                    modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp))
+            }
+            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 11.dp, end = 11.dp, bottom = 10.dp)) {
+                if (prog != null) {
+                    Text(remainText(prog, now), color = Mute, fontSize = 8.5.sp, maxLines = 1)
+                    Text(prog.title, color = Ink, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp))
+                    Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(2.5.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = .22f))) {
+                        Box(Modifier.fillMaxWidth(prog.progress(now)).height(2.5.dp).background(Accent))
+                    }
+                } else Text(ch.group, color = Dim, fontSize = 9.sp, maxLines = 1)
+            }
+        }
+    }
+}
+
 /** Категории каналов — те же, что во вкладке «Каналы» и в панели каналов плеера. */
 fun channelGroups(all: List<TvChannel>) = listOf("Недавние", "Все") + all.map { it.group }.distinct()
 
@@ -113,6 +167,8 @@ fun ChannelsScreen() {
     val groups = remember(all) { channelGroups(all) }
     var group by rememberSaveable { mutableStateOf(if (Prefs(ctx).recentChannels.isNotEmpty()) "Недавние" else "Все") }
     val shown = remember(all, group) { channelsIn(ctx, all, group) }
+    // номер канала — его место в общем списке, как кнопки на пульте
+    val numbers = remember(all) { channelsIn(ctx, all, "Все").withIndex().associate { it.value.key to it.index + 1 } }
     if (!Iptv.configured) {
         Box(Modifier.fillMaxSize().padding(top = 60.dp, start = 48.dp, end = 48.dp), contentAlignment = Alignment.Center) {
             Text("Плейлист не задан. Вставьте ссылку на плейлист M3U в Настройках → IPTV.", color = Mute, fontSize = 15.sp)
@@ -145,14 +201,14 @@ fun ChannelsScreen() {
                 if (atBottom) scope.launch { grid.scrollToItem(0); delay(60); runCatching { first.requestFocus() } }
                 atBottom
             },
-            columns = GridCells.Adaptive(200.dp),
-            contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 12.dp, bottom = 40.dp),
-            horizontalArrangement = Arrangement.spacedBy(13.dp),
-            verticalArrangement = Arrangement.spacedBy(13.dp),
+            columns = GridCells.Fixed(4),   // как в Алиса ТВ: четыре почти квадратные карточки в ряд
+            contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 14.dp, bottom = 40.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             gridItems(shown, key = { it.key }) { ch ->
                 val i = shown.indexOf(ch)
-                TvChannelCard(ch, now, Modifier.onFocusChanged { if (it.hasFocus) focused = i }
+                TvChannelTile(ch, numbers[ch.key] ?: (i + 1), now, Modifier.onFocusChanged { if (it.hasFocus) focused = i }
                     .then(if (i == 0) Modifier.focusRequester(first) else Modifier)) { TvActivity.play(ctx, shown, i, group) }
             }
         }

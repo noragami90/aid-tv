@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -410,26 +411,105 @@ fun CatalogScreen(type: String, onOpen: (KpItem) -> Unit) {
         else NeedLogin()
         return
     }
-    Column(Modifier.fillMaxSize().padding(top = 60.dp)) {
-        androidx.compose.foundation.lazy.LazyRow(
-            contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            kinds.forEachIndexed { i, (name, k) -> item {
-                Pill(name, i == kind) { if (k.startsWith("plex:") != plex) sort = 0; kind = i; genre = null }
-            } }
-            item { Spacer(Modifier.width(20.dp)) }
-            sorts.forEachIndexed { i, (name, _) -> item { Pill(name, i == sort) { sort = i } } }
+    // как «Каталог» в Алиса ТВ: слева колонка фильтров (раздел, порядок, жанры), справа крупные постеры по 4 в ряд
+    Row(Modifier.fillMaxSize()) {
+        Column(Modifier.padding(start = 36.dp).width(168.dp).fillMaxHeight()) {
+            Text(if (type == "movie") "Фильмы" else "Сериалы", color = Ink, fontSize = 24.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 12.dp, top = 26.dp, bottom = 12.dp))
+            LazyColumn(contentPadding = PaddingValues(bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                // выбранный жанр — белой «таблеткой» сверху, нажать — сбросить
+                genres.firstOrNull { it.first == genre }?.let { (_, name) ->
+                    item(key = "chosen") { ChosenFilter(name) { genre = null } }
+                }
+                kinds.forEachIndexed { i, (name, k) -> item(key = "k$i") {
+                    FilterItem(name, i == kind) { if (k.startsWith("plex:") != plex) sort = 0; kind = i; genre = null }
+                } }
+                item(key = "hs") { FilterHeader("Порядок") }
+                sorts.forEachIndexed { i, (name, _) -> item(key = "s$i") { FilterItem(name, i == sort) { sort = i } } }
+                if (genres.isNotEmpty()) {
+                    item(key = "hg") { FilterHeader("Жанры") }
+                    item(key = "gall") { FilterItem("Все жанры", genre == null) { genre = null } }
+                    for ((id, name) in genres) item(key = "g$id") { FilterItem(name, genre == id) { genre = id } }
+                }
+            }
         }
-        if (genres.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(
-            Modifier.padding(top = 4.dp, bottom = 6.dp),
-            contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            item { Pill("Все жанры", genre == null) { genre = null } }
-            for ((id, name) in genres) item(key = id) { Pill(name, genre == id) { genre = id } }
+        Box(Modifier.weight(1f).fillMaxHeight()) {
+            if (error.isNotBlank() && items.isEmpty()) Text(if (error == "Ничего нет") error else "${if (plex) "Plex" else "kino.pub"} не ответил: $error",
+                color = Mute, fontSize = 14.sp, modifier = Modifier.padding(start = 24.dp, top = 72.dp))
+            LazyVerticalGrid(
+                state = grid,
+                columns = GridCells.Fixed(4),
+                contentPadding = PaddingValues(start = 24.dp, end = 64.dp, top = 72.dp, bottom = 40.dp),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                itemsIndexedGrid(items) { i, it ->
+                    Box(Modifier.animateItem(fadeInSpec = tween(380, easing = Smooth), placementSpec = null, fadeOutSpec = tween(160))) {
+                        CatalogPoster(it, i + 1) { onOpen(it) }
+                    }
+                }
+            }
         }
-        if (error.isNotBlank() && items.isEmpty()) Text(if (error == "Ничего нет") error else "${if (plex) "Plex" else "kino.pub"} не ответил: $error",
-            color = Mute, fontSize = 14.sp, modifier = Modifier.padding(48.dp))
-        PosterGrid(items, grid, onOpen)
+    }
+}
+
+private fun androidx.compose.foundation.lazy.grid.LazyGridScope.itemsIndexedGrid(list: List<KpItem>, content: @Composable androidx.compose.foundation.lazy.grid.LazyGridItemScope.(Int, KpItem) -> Unit) =
+    items(list.size, key = { list[it].key }) { i -> content(i, list[i]) }
+
+/** Постер каталога: номер в углу и оценка поверх картинки, без подписей — как в Алиса ТВ. */
+@Composable
+fun CatalogPoster(it: KpItem, number: Int, onClick: () -> Unit) {
+    Tile(onClick, Modifier.fillMaxWidth().aspectRatio(2f / 3f), radius = 12, scale = 1.07f) {
+        Box(Modifier.fillMaxSize().background(Surf2)) {
+            if (it.poster.isBlank()) Text(it.title, color = Mute, fontSize = 12.sp, modifier = Modifier.align(Alignment.Center).padding(10.dp))
+            AsyncImage(it.poster, it.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Text("$number", color = Ink, fontSize = 9.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.TopStart).padding(7.dp).clip(RoundedCornerShape(5.dp))
+                    .background(Color.Black.copy(alpha = .55f)).padding(horizontal = 5.dp, vertical = 1.dp))
+            if (it.rating > 0) Text("★ " + "%.1f".format(it.rating).replace('.', ','), color = Ink, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(7.dp).clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = .6f)).padding(horizontal = 7.dp, vertical = 2.dp))
+        }
+    }
+}
+
+@Composable
+private fun FilterHeader(text: String) =
+    Text(text, color = Dim, fontSize = 10.sp, modifier = Modifier.padding(start = 12.dp, top = 14.dp, bottom = 4.dp))
+
+/** Строка колонки фильтров: в фокусе — белая плашка, выбранная — цветом акцента. */
+@Composable
+private fun FilterItem(text: String, on: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().tap(onClick),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color.Transparent, contentColor = if (on) Accent else Ink.copy(alpha = .82f),
+            focusedContainerColor = Ink, focusedContentColor = Bg),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+    ) {
+        Text(text, fontSize = 13.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+    }
+}
+
+/** Выбранный жанр — светлой «таблеткой» с крестиком наверху колонки, как в Алиса ТВ. */
+@Composable
+private fun ChosenFilter(text: String, onClear: () -> Unit) {
+    Surface(
+        onClick = onClear,
+        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp).tap(onClear),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Ink.copy(alpha = .9f), contentColor = Bg,
+            focusedContainerColor = Ink, focusedContentColor = Bg),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
+    ) {
+        Row(Modifier.padding(start = 12.dp, end = 10.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text("✕", fontSize = 11.sp)
+        }
     }
 }
 
