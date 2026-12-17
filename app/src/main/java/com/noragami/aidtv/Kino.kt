@@ -130,7 +130,7 @@ fun KpWideCard(it: KpItem, onClick: () -> Unit) {
             AsyncImage(it.wide.ifBlank { it.poster }, it.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             Column(
                 Modifier.fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .85f))))
+                    .background(if (Perf.off(16)) SolidColor(Color.Transparent) else Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .85f))))
                     .padding(start = 10.dp, end = 10.dp, top = 22.dp, bottom = 9.dp),
             ) {
                 Text(it.title, color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
