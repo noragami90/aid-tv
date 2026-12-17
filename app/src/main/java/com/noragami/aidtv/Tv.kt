@@ -97,7 +97,7 @@ fun TvChannelCard(ch: TvChannel, now: Long, modifier: Modifier = Modifier, onCli
 fun remainText(p: Prog, now: Long): String {
     val left = ((p.stop - now) / 60_000).coerceAtLeast(0)
     val h = left / 60; val m = left % 60
-    return when { h == 0L -> "Ещё $m мин"; m == 0L -> "Ещё $h ч"; else -> "Ещё $h ч $m мин" }
+    return when { left == 0L -> "Заканчивается"; h == 0L -> "Ещё $m мин"; m == 0L -> "Ещё $h ч"; else -> "Ещё $h ч $m мин" }
 }
 
 /** Приглушённый цвет канала (по имени) — для верха карточки, если нет кадра передачи. */
