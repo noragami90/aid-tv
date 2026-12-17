@@ -121,7 +121,6 @@ class MainActivity : ComponentActivity() {
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.animation.ExperimentalAnimationApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Perf.take(intent)
         AidOverlayService.start(this)
         KinoPub.init(this)
         Plex.init(this)
@@ -157,8 +156,7 @@ class MainActivity : ComponentActivity() {
                     val b = backTo[0]
                     if (top == null && b != null) { backTo[0] = null; delay(60); runCatching { b.requestFocus() } }
                 }
-                // чёрный фон рисует только окно, без второго слоя на весь экран
-                Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().background(Bg)) {
                     // главная ↔ экраны входа: мягкая смена вместо резкой
                     Crossfade(top.takeIf { it != null && it != Screen.Settings && it !is Screen.Details },
                         animationSpec = tween(300, easing = Smooth), label = "screen") { full ->
@@ -217,7 +215,6 @@ class MainActivity : ComponentActivity() {
     /** Аид ТВ — главный экран телевизора: «Домой», пока он открыт, приходит сюда новым интентом. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        Perf.take(intent)
         if (intent.hasCategory(Intent.CATEGORY_HOME)) homePresses++
     }
 
@@ -234,13 +231,6 @@ class MainActivity : ComponentActivity() {
     companion object {
         @Volatile var visible = false
     }
-}
-
-/** Замеры скорости на ТВ: `am start … --ei perf N` выключает слои по битам, чтобы понять, что стоит дорого. 0 — всё как обычно. */
-object Perf {
-    var bits by androidx.compose.runtime.mutableIntStateOf(0)
-    fun off(bit: Int) = bits and bit != 0
-    fun take(i: Intent?) { i?.getIntExtra("perf", -1)?.takeIf { it >= 0 }?.let { bits = it } }
 }
 
 /** Последняя плитка в фокусе — чтобы после «Назад» из карточки фильма вернуться именно на неё. */
@@ -269,7 +259,7 @@ fun Tile(onClick: () -> Unit, modifier: Modifier = Modifier, radius: Int = 12, s
         modifier = modifier.focusRequester(me).onFocusChanged { if (it.isFocused) LastFocus.req = me }.tap(onClick),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(radius.dp)),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (Perf.off(32)) Color.Transparent else Surf, contentColor = Ink, focusedContainerColor = Surf2, focusedContentColor = Ink),
+            containerColor = Surf, contentColor = Ink, focusedContainerColor = Surf2, focusedContentColor = Ink),
         scale = ClickableSurfaceDefaults.scale(focusedScale = scale),
         border = ClickableSurfaceDefaults.border(
             focusedBorder = Border(BorderStroke(2.dp, Ink), shape = RoundedCornerShape(radius.dp))),

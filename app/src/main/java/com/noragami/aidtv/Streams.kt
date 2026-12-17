@@ -25,7 +25,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -282,7 +281,7 @@ fun NetflixCard(r: NfRecent, onClick: () -> Unit) {
             if (r.image.isNotBlank()) AsyncImage(r.image, r.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             Column(
                 Modifier.fillMaxWidth()
-                    .background(if (Perf.off(16)) SolidColor(Color.Transparent) else Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .88f))))
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .88f))))
                     .padding(start = 10.dp, end = 10.dp, top = 22.dp, bottom = 9.dp),
             ) {
                 Text(r.title, color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -605,7 +604,7 @@ fun YtCard(v: YtVideo, onClick: () -> Unit) {
             AsyncImage(v.thumb, v.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             Column(
                 Modifier.fillMaxWidth()
-                    .background(if (Perf.off(16)) SolidColor(Color.Transparent) else Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .88f))))
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .88f))))
                     .padding(start = 10.dp, end = 10.dp, top = 22.dp, bottom = 9.dp),
             ) {
                 Text(v.title, color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

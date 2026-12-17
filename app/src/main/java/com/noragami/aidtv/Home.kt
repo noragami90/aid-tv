@@ -77,7 +77,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -119,14 +118,11 @@ private val ICONS = listOf(Glyph.Search, Glyph.Home, Glyph.Tv, Glyph.Movie, Glyp
 val Smooth = FastOutSlowInEasing
 // карточки, уехавшие влево, гаснут под меню, а не торчат из-под значков
 private fun Modifier.fadeUnderRail(): Modifier = this
-    // ряды уходят под меню в чёрный: рисуем чёрную полосу поверх левого края — дёшево, без закадрового слоя
+    .graphicsLayer(compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen)
     .drawWithContent {
         drawContent()
-        if (Perf.off(4)) return@drawWithContent
         val a = (HOME_START - 16.dp).toPx(); val b = (HOME_START - 6.dp).toPx()
-        drawRect(Bg, size = androidx.compose.ui.geometry.Size(a, size.height))
-        drawRect(Brush.horizontalGradient(0f to Bg, 1f to Bg.copy(alpha = 0f), startX = a, endX = b),
-            topLeft = Offset(a, 0f), size = androidx.compose.ui.geometry.Size(b - a, size.height))
+        drawRect(Brush.horizontalGradient(0f to Color.Transparent, a / size.width to Color.Transparent, b / size.width to Color.Black), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
     }
 // прокрутка рядов — пружиной без отскока: цель пересчитывается каждый кадр, tween от этого «ползёт»
 private val GLIDE = androidx.compose.animation.core.spring<Float>(dampingRatio = 1f, stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow)
@@ -270,7 +266,7 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
     val density = LocalDensity.current
     val colSpec = remember(density) { HomeScroll(state, with(density) { 84.dp.toPx() }) }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().background(Bg)) {
         androidx.compose.animation.AnimatedContent(state.tab, Modifier.fillMaxSize(), label = "tab",
             transitionSpec = {
                 (fadeIn(tween(360, delayMillis = 60, easing = Smooth)) + slideInVertically(tween(420, easing = Smooth)) { it / 40 }) togetherWith
@@ -279,11 +275,11 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
             when (tab) {
                 0 -> Box(Modifier.fillMaxSize().padding(start = RAIL)) { SearchScreen(onOpen, autoFocus = !state.railOpen) }
                 1 -> Box(Modifier.fillMaxSize()) {
-                    if (!Perf.off(256)) Backdrop(heroes[hi].tint, heroes[hi].image, Modifier.fillMaxSize()) { .75f * (1f - fade) }
+                    Backdrop(heroes[hi].tint, heroes[hi].image, Modifier.fillMaxSize().graphicsLayer { alpha = .25f + .75f * fade })
                     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides colSpec) {
                         val live = remember(tvList) { Iptv.homeRow() }
                         LazyColumn(state = list, contentPadding = PaddingValues(bottom = 60.dp), modifier = Modifier.fadeUnderRail()) {
-                            item { HeroInfo(heroes, hi, Modifier.graphicsLayer { alpha = fade; compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha }) }
+                            item { HeroInfo(heroes, hi, Modifier.graphicsLayer { alpha = fade }) }
                             item { HeroRow(heroes, state, heroRow) { scope.launch { toTop(list) } } }
                             item(key = "Приложения") { HomeShelf("Приложения") { items(homeApps, key = { it.pkg }) { AppCard(it) { launch(it) } }; item { EditAppsCard(onEditApps) } } }
                             if (live.isNotEmpty()) item(key = "Сейчас в эфире") { HomeShelf("Сейчас в эфире") { items(live, key = { it.key }) { ch -> TvChannelCard(ch, clock) { TvActivity.play(ctx, live, live.indexOf(ch)) } } } }
@@ -341,7 +337,7 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
                 else -> false
             }
         })
-        if (!Perf.off(64)) ClockPill(Modifier.align(Alignment.TopEnd))
+        ClockPill(Modifier.align(Alignment.TopEnd))
         AidCard(Modifier.align(Alignment.BottomStart))
     }
 }
@@ -364,10 +360,9 @@ fun NavRail(state: HomeState, onSettings: () -> Unit, onEnter: () -> Boolean) {
     // вкладка меняется, когда фокус задержался на пункте, — как в Алиса ТВ, без нажатия OK
     LaunchedEffect(focused) { if (focused >= 0 && focused != state.tab) { delay(260); state.tab = focused } }
     val shadeA by animateFloatAsState(if (open) 1f else 0f, tween(300, easing = Smooth), label = "rail-shade")
-    Box(Modifier.fillMaxHeight().width(460.dp).drawBehind {
-        if (shadeA > 0.01f) drawRect(Brush.horizontalGradient(0f to Bg.copy(alpha = .97f), .45f to Bg.copy(alpha = .88f), 1f to Bg.copy(alpha = 0f)), alpha = shadeA)
-    })
-    if (!Perf.off(8)) Box(Modifier.fillMaxHeight().width(120.dp).background(Brush.horizontalGradient(0f to Bg.copy(alpha = .7f), 1f to Bg.copy(alpha = 0f))))
+    Box(Modifier.fillMaxHeight().width(460.dp).graphicsLayer { alpha = shadeA }
+        .background(Brush.horizontalGradient(0f to Bg.copy(alpha = .97f), .45f to Bg.copy(alpha = .88f), 1f to Bg.copy(alpha = 0f))))
+    Box(Modifier.fillMaxHeight().width(120.dp).background(Brush.horizontalGradient(0f to Bg.copy(alpha = .7f), 1f to Bg.copy(alpha = 0f))))
     Column(
         Modifier.fillMaxHeight().padding(start = 12.dp, bottom = 18.dp)
             .focusProperties { enter = { state.railReq[state.tab] } }
@@ -498,10 +493,8 @@ fun ClockPill(modifier: Modifier) {
 /** Значок Аида: кольцо с точкой; «дышит», когда слушает. */
 @Composable
 fun Orb(size: Dp, listening: Boolean, on: Boolean = true) {
-    val p = if (listening) {
-        val t = rememberInfiniteTransition(label = "orb")
-        t.animateFloat(0f, 1f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "breath").value
-    } else 0f
+    val t = rememberInfiniteTransition(label = "orb")
+    val p by t.animateFloat(0f, 1f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "breath")
     val c = if (on) Accent else Dim
     Canvas(Modifier.size(size)) {
         val r = this.size.minDimension / 2
@@ -515,27 +508,21 @@ fun Orb(size: Dp, listening: Boolean, on: Boolean = true) {
 
 /** Фон на весь экран: кадр выбранного фильма плавно сменяется, снизу и слева затемнён под ряды и меню. */
 @Composable
-fun Backdrop(tint: Color, image: String, modifier: Modifier, veil: () -> Float = { 0f }) {
+fun Backdrop(tint: Color, image: String, modifier: Modifier) {
     val c by animateColorAsState(tint, tween(700), label = "backdrop")
     Box(modifier) {
-        if (!Perf.off(1)) Crossfade(image, Modifier.fillMaxSize(), animationSpec = tween(700, easing = Smooth), label = "backdrop-image") { url ->
+        Crossfade(image, Modifier.fillMaxSize(), animationSpec = tween(700, easing = Smooth), label = "backdrop-image") { url ->
             if (url.isBlank()) Box(Modifier.fillMaxSize().drawBehind {
                 drawRect(Brush.radialGradient(
                     listOf(c, lerp(c, Bg, .6f), Bg),
                     center = Offset(size.width * .62f, size.height * .3f), radius = size.width * .6f))
             })
-            // кадр сменяет сам Crossfade — второе затухание от Coil тут лишнее
-            else AsyncImage(coil.request.ImageRequest.Builder(LocalContext.current).data(url).crossfade(false).build(),
-                null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
-        if (!Perf.off(2)) Box(Modifier.fillMaxSize().drawBehind {
-            // одна вертикальная растяжка вместо двух слоёв (общая вуаль .22 + градиент), та же картинка
-            drawRect(Brush.verticalGradient(0f to Bg.copy(alpha = .61f), .2f to Bg.copy(alpha = .22f), .5f to Bg.copy(alpha = .39f), .72f to Bg.copy(alpha = .92f), 1f to Bg))
-            // левый край — только полосой под меню, а не прозрачным прямоугольником на весь экран
-            val w = size.width * .24f
-            drawRect(Brush.horizontalGradient(0f to Bg.copy(alpha = .75f), 1f to Bg.copy(alpha = 0f), endX = w), size = androidx.compose.ui.geometry.Size(w, size.height))
-            val v = veil()
-            if (v > 0.01f) drawRect(Bg.copy(alpha = v))
+        Box(Modifier.fillMaxSize().drawBehind {
+            drawRect(Bg.copy(alpha = .22f))
+            drawRect(Brush.verticalGradient(0f to Bg.copy(alpha = .5f), .2f to Bg.copy(alpha = 0f), .5f to Bg.copy(alpha = .22f), .72f to Bg.copy(alpha = .9f), 1f to Bg))
+            drawRect(Brush.horizontalGradient(0f to Bg.copy(alpha = .75f), .24f to Bg.copy(alpha = 0f)))
         })
     }
 }
@@ -654,7 +641,7 @@ private fun shade(c: Color) = Brush.linearGradient(listOf(c, lerp(c, Color.Black
 private fun Caption(title: String, sub: String) {
     Column(
         Modifier.fillMaxWidth()
-            .background(if (Perf.off(16)) SolidColor(Color.Transparent) else Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .8f))))
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .8f))))
             .padding(start = 10.dp, end = 10.dp, top = 20.dp, bottom = 12.dp),
     ) {
         Text(title, color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
