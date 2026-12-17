@@ -407,9 +407,12 @@ class TvActivity : ComponentActivity() {
             buildList { sections.forEachIndexed { si, (_, l) -> add(si to -1); l.indices.forEach { add(si to it) } } }
         }
         val cur = list.getOrNull(index)
-        val home = sections.indexOfFirst { it.first == origin }.takeIf { it >= 0 }
-            ?: sections.indexOfFirst { s -> s.first != "Недавние" && s.second.any { it.key == cur?.key } }
-        val start = rows.indexOfFirst { (si, i) -> si == home && i >= 0 && sections[si].second[i].key == cur?.key }.coerceAtLeast(0)
+        // вернулись из программы канала — фокус на том же канале, иначе на том, что идёт
+        val back = panelFocused
+        val aim = back ?: cur
+        val home = sections.indexOfFirst { it.first == (if (back != null) panelGroupOf else origin) }.takeIf { it >= 0 }
+            ?: sections.indexOfFirst { s -> s.first != "Недавние" && s.second.any { it.key == aim?.key } }
+        val start = rows.indexOfFirst { (si, i) -> si == home && i >= 0 && sections[si].second[i].key == aim?.key }.coerceAtLeast(0)
         val state = androidx.compose.foundation.lazy.rememberLazyListState(start)
         val focus = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
         val firstCh = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
