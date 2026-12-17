@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Аид поверх любого приложения (Netflix, YouTube…): «Слушаю», потом ответ
- * карточкой внизу экрана. Когда открыт сам Аид ТВ — карточку рисует он.
+ * карточкой слева внизу, как ответы Алисы на ТВ. Когда открыт сам Аид ТВ — карточку рисует он.
  * Нужно разрешение «поверх других окон» (см. настройки в приложении).
  */
 class AidOverlayService : LifecycleService() {
@@ -77,28 +77,28 @@ class AidOverlayService : LifecycleService() {
         if (card == null) {
             val dp = { v: Float -> TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics).toInt() }
             title = TextView(this).apply {
-                setTextColor(getColor(R.color.accent)); textSize = 16f; typeface = Typeface.DEFAULT_BOLD
+                setTextColor(0xFF8E8E94.toInt()); textSize = 13f
                 maxLines = 1; ellipsize = TextUtils.TruncateAt.END
             }
             body = TextView(this).apply {
-                setTextColor(getColor(R.color.ink)); textSize = 20f; maxLines = 4; ellipsize = TextUtils.TruncateAt.END
+                setTextColor(getColor(R.color.ink)); textSize = 18f; maxLines = 5; ellipsize = TextUtils.TruncateAt.END
                 setPadding(0, dp(6f), 0, 0)
             }
             card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(28f), dp(18f), dp(28f), dp(20f))
+                setPadding(dp(22f), dp(16f), dp(22f), dp(18f))
                 background = GradientDrawable().apply {
-                    setColor(0xEE1C1B19.toInt()); cornerRadius = dp(18f).toFloat()
+                    setColor(0xF2141416.toInt()); cornerRadius = dp(18f).toFloat(); setStroke(dp(1f), 0x14FFFFFF)
                 }
                 addView(title); addView(body)
             }
             val lp = WindowManager.LayoutParams(
-                (resources.displayMetrics.widthPixels * 0.62).toInt(),
+                (resources.displayMetrics.widthPixels * 0.42).toInt(),
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
                 PixelFormat.TRANSLUCENT,
-            ).apply { gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; y = dp(48f) }
+            ).apply { gravity = Gravity.BOTTOM or Gravity.START; x = dp(32f); y = dp(40f) }
             try {
                 wm.addView(card, lp)
             } catch (e: Exception) {

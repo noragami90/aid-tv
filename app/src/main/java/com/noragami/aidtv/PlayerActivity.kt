@@ -289,10 +289,8 @@ class PlayerActivity : ComponentActivity() {
         Faces.ask(this, player, view.videoSurfaceView as? SurfaceView, item)
 
     private fun dialog(title: String, items: List<String>, checked: Int, onPick: (Int) -> Unit) {
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle(title)
-            .setSingleChoiceItems(items.toTypedArray(), checked) { d, w -> d.dismiss(); onPick(w) }
-            .show()
+        // кнопки — справа вверху, список выпадает под ними
+        TvPicker.show(this, title, items, checked, onPick = onPick)
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()

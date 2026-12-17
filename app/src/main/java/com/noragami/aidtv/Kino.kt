@@ -438,43 +438,6 @@ fun PosterGrid(items: List<KpItem>, grid: androidx.compose.foundation.lazy.grid.
 }
 
 @Composable
-fun SearchScreen(onOpen: (KpItem) -> Unit, autoFocus: Boolean = true) {
-    var q by remember { mutableStateOf("") }
-    var found by remember { mutableStateOf(emptyList<KpItem>()) }
-    var status by remember { mutableStateOf("") }
-    val field = remember { FocusRequester() }
-    val scope = rememberCoroutineScope()
-    val grid = rememberLazyGridState()
-    LaunchedEffect(q) {
-        if (q.trim().length < 2) { found = emptyList(); status = ""; return@LaunchedEffect }
-        delay(600)
-        status = "Ищу…"
-        try {
-            found = searchAll(q.trim())
-            status = if (found.isEmpty()) "Ничего не нашлось" else ""
-        } catch (e: Exception) { status = "Поиск не удался: ${e.message}" }
-    }
-    if (!KinoPub.loggedIn && !Plex.loggedIn) { NeedLogin(); return }
-    Column(Modifier.fillMaxSize().padding(top = 60.dp)) {
-        BasicTextField(
-            value = q, onValueChange = { q = it }, singleLine = true,
-            textStyle = TextStyle(color = Ink, fontSize = 20.sp), cursorBrush = SolidColor(Accent),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { scope.launch { runCatching { found = searchAll(q.trim()) } } }),
-            decorationBox = { inner ->
-                Box { if (q.isEmpty()) Text("Название фильма или сериала", color = Dim, fontSize = 20.sp); inner() }
-            },
-            modifier = Modifier.padding(horizontal = 48.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Surf)
-                .padding(horizontal = 16.dp, vertical = 12.dp).focusRequester(field),
-        )
-        if (status.isNotBlank()) Text(status, color = Mute, fontSize = 14.sp, modifier = Modifier.padding(start = 48.dp, top = 14.dp))
-        PosterGrid(found, grid, onOpen)
-    }
-    // из меню слева вкладка открывается без клавиатуры — фокус остаётся в меню
-    LaunchedEffect(Unit) { if (autoFocus) runCatching { field.requestFocus() } }
-}
-
-@Composable
 fun NeedLogin() {
     Box(Modifier.fillMaxSize().padding(top = 60.dp), contentAlignment = Alignment.Center) {
         Text("Сначала войдите в kino.pub или Plex — в настройках (⚙ справа вверху)", color = Mute, fontSize = 15.sp)

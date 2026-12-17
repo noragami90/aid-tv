@@ -329,7 +329,7 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
             }
         })
         ClockPill(Modifier.align(Alignment.TopEnd))
-        AidCard(Modifier.align(Alignment.BottomCenter))
+        AidCard(Modifier.align(Alignment.BottomStart))
     }
 }
 
@@ -758,21 +758,20 @@ fun AidCard(modifier: Modifier) {
         state == "thinking" && t?.assistant.isNullOrBlank() -> "Думаю…"
         else -> t?.assistant.orEmpty()
     }
+    // как ответ Алисы на ТВ: карточка слева внизу, над значком Аида в меню; сверху серым — что сказали
     AnimatedVisibility(
-        visible, modifier.padding(bottom = 32.dp),
-        enter = fadeIn() + slideInVertically { it / 3 }, exit = fadeOut() + slideOutVertically { it / 3 },
+        visible, modifier.padding(start = 14.dp, bottom = 50.dp),
+        enter = fadeIn(tween(220)) + slideInVertically(tween(320, easing = Smooth)) { it / 4 },
+        exit = fadeOut(tween(200)) + slideOutVertically(tween(260, easing = Smooth)) { it / 4 },
     ) {
-        Row(
-            Modifier.width(550.dp).clip(RoundedCornerShape(13.dp)).background(Color(0xF01C1B19))
-                .padding(horizontal = 20.dp, vertical = 15.dp),
-            horizontalArrangement = Arrangement.spacedBy(15.dp),
+        Column(
+            Modifier.width(440.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xF2141416))
+                .border(1.dp, Color.White.copy(alpha = .08f), RoundedCornerShape(16.dp))
+                .padding(horizontal = 18.dp, vertical = 14.dp),
         ) {
-            Orb(26.dp, listening = state == "listening")
-            Column {
-                Text(head, color = Accent, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (body.isNotBlank()) Text(body, color = Ink, fontSize = 15.sp, lineHeight = 20.sp, maxLines = 4,
-                    overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-            }
+            Text(head, color = Mute, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (body.isNotBlank()) Text(body, color = Ink, fontSize = 15.sp, lineHeight = 20.sp, maxLines = 5,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         }
     }
 }
