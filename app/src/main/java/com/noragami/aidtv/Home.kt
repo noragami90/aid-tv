@@ -247,7 +247,7 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
             Demo.heroes.map { d -> HeroView(d.source + " · пример", d.title, d.meta, d.desc, d.tint, "", listOf("▶  Смотреть" to { toastSoon(ctx) })) }
     }
     val hi = state.hero.mod(heroes.size)
-    // пока фокус не в первом ряду, фон листается сам каждые 8 с
+    // пока фокус не в первом ряду, фон листается сам каждые 8 с (в первом ряду листает сам ряд — HeroRow)
     LaunchedEffect(hi, heroes.size, state.tab, state.inHeroRow) {
         if (state.tab == 1 && !state.inHeroRow && heroes.size > 1) { delay(8_000); state.hero = hi + 1 }
     }
@@ -527,6 +527,15 @@ private fun HeroRow(heroes: List<HeroView>, state: HomeState, row: androidx.comp
     val density = LocalDensity.current
     val spec = remember(density) { StartScroll(with(density) { HOME_START.toPx() }) }
     LaunchedEffect(Unit) { if (!state.railOpen) { delay(80); runCatching { state.heroReq.requestFocus() } } }
+    val reqs = remember(heroes.size) { List(heroes.size) { if (it == 0) state.heroReq else FocusRequester() } }
+    // фокус в первом ряду и пульт молчит 8 с — сами переходим на следующую карточку, с последней — на первую
+    LaunchedEffect(state.hero, state.inHeroRow, heroes.size) {
+        if (!state.inHeroRow || heroes.size < 2) return@LaunchedEffect
+        delay(8_000)
+        val next = (state.hero.mod(heroes.size) + 1) % heroes.size
+        if (next == 0) row.animateScrollToItem(0)
+        runCatching { reqs[next].requestFocus() }
+    }
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides spec) {
         LazyRow(
             state = row,
@@ -538,7 +547,7 @@ private fun HeroRow(heroes: List<HeroView>, state: HomeState, row: androidx.comp
             verticalAlignment = Alignment.Bottom,
         ) {
             itemsIndexed(heroes) { i, h ->
-                HeroCard(h, i + 1, if (i == 0) Modifier.focusRequester(state.heroReq) else Modifier) { state.hero = i }
+                HeroCard(h, i + 1, Modifier.focusRequester(reqs[i])) { state.hero = i }
             }
         }
     }
