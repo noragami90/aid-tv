@@ -77,7 +77,7 @@ private enum class SetPage(val title: String) {
 
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onLogin: () -> Unit, onYoutube: () -> Unit, onNetflix: () -> Unit, onPlex: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onLogin: () -> Unit, onYoutube: () -> Unit, onNetflix: () -> Unit, onPlex: () -> Unit, panel: Modifier = Modifier) {
     val ctx = LocalContext.current
     var page by remember { mutableStateOf(SetPage.Root) }
     var from by remember { mutableStateOf<SetPage?>(null) }
@@ -93,7 +93,7 @@ fun SettingsScreen(onBack: () -> Unit, onLogin: () -> Unit, onYoutube: () -> Uni
         // экран под панелью виден, но притушен; касание мимо панели — закрыть
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = .3f), 1f to Color.Black.copy(alpha = .72f))).tap(close))
         Box(
-            Modifier.align(Alignment.CenterEnd).padding(14.dp).width(372.dp).fillMaxHeight()
+            Modifier.align(Alignment.CenterEnd).then(panel).padding(14.dp).width(372.dp).fillMaxHeight()
                 .clip(RoundedCornerShape(22.dp)).background(PanelBg)
                 // фокус не уходит из панели на главную под ней
                 .focusProperties { exit = { if (leaving[0]) FocusRequester.Default else FocusRequester.Cancel } }.focusGroup(),

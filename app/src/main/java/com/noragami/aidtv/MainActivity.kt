@@ -5,6 +5,15 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -109,7 +118,7 @@ class MainActivity : ComponentActivity() {
         return WebRemote.handle(event) || super.dispatchKeyEvent(event)
     }
 
-    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.animation.ExperimentalAnimationApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AidOverlayService.start(this)
@@ -125,6 +134,8 @@ class MainActivity : ComponentActivity() {
             hide(WindowInsetsCompat.Type.systemBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
+        // постеры и кадры проявляются плавно, а не появляются рывком
+        coil.Coil.setImageLoader(coil.ImageLoader.Builder(this).crossfade(350).build())
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = Bg, surface = Surf, primary = Accent, onSurface = Ink)) {
                 val home = remember { HomeState() }
@@ -138,34 +149,60 @@ class MainActivity : ComponentActivity() {
                     backTo[0] = null; stack.clear(); home.tab = 1; home.homeKey++
                 }
                 val top = stack.lastOrNull()
+                val topNow by androidx.compose.runtime.rememberUpdatedState(top)
+                val lastDetails = remember { mutableStateOf<Screen.Details?>(null) }
                 SideEffect { home.covered = top != null }
                 LaunchedEffect(top) {
                     val b = backTo[0]
                     if (top == null && b != null) { backTo[0] = null; delay(60); runCatching { b.requestFocus() } }
                 }
                 Box(Modifier.fillMaxSize().background(Bg)) {
-                    when (top) {
+                    // главная ↔ экраны входа: мягкая смена вместо резкой
+                    Crossfade(top.takeIf { it != null && it != Screen.Settings && it !is Screen.Details },
+                        animationSpec = tween(300, easing = Smooth), label = "screen") { full ->
+                    when (full) {
                         // настройки — панелью справа поверх главной, как в Алиса ТВ; карточка фильма — поверх неё же:
                         // главная остаётся под ней целиком, и после «Назад» ряды, прокрутка и фокус на месте
                         null, Screen.Settings, is Screen.Details -> {
                             HomeScreen(home, onSettings = { stack += Screen.Settings }, onLogin = { stack += Screen.Login }, onYoutube = { stack += Screen.YtLogin }, onNetflix = { stack += Screen.NfLogin },
                                 onPlex = { stack += Screen.PlexLogin }, onEditApps = { stack += Screen.AppsEdit },
                                 onOpen = { backTo[0] = LastFocus.req; stack += Screen.Details(it) })
-                            if (top is Screen.Details) Box(
-                                Modifier.fillMaxSize().background(Bg).tap {}
-                                    // фокус не проваливается на спрятанную главную
-                                    .focusProperties { exit = { FocusRequester.Cancel } }.focusGroup(),
-                            ) { key(top.item.key, stack.size) { DetailsScreen(top.item) { stack += Screen.Details(it) } } }
-                            if (top == Screen.Settings) SettingsScreen(
-                                onBack = { runCatching { home.settingsReq.requestFocus() }; stack.removeLastOrNull() },
-                                onLogin = { stack += Screen.Login }, onYoutube = { stack += Screen.YtLogin }, onNetflix = { stack += Screen.NfLogin },
-                                onPlex = { stack += Screen.PlexLogin })
+                            // карточка фильма проявляется поверх главной и чуть «подъезжает»; уходит так же плавно
+                            if (top is Screen.Details) lastDetails.value = top
+                            AnimatedVisibility(top is Screen.Details,
+                                enter = fadeIn(tween(320, easing = Smooth)) + scaleIn(tween(380, easing = Smooth), initialScale = .97f),
+                                exit = fadeOut(tween(240, easing = Smooth)) + scaleOut(tween(260, easing = Smooth), targetScale = .98f),
+                            ) {
+                                val d = lastDetails.value
+                                if (d != null) Box(
+                                    Modifier.fillMaxSize().background(Bg).tap {}
+                                        // фокус не проваливается на спрятанную главную (пока карточка открыта)
+                                        .focusProperties { exit = { if (topNow is Screen.Details) FocusRequester.Cancel else FocusRequester.Default } }.focusGroup(),
+                                ) {
+                                    // следующая карточка («Похожие») сменяет предыдущую мягким затуханием
+                                    Crossfade(d, animationSpec = tween(300, easing = Smooth), label = "details") { dd ->
+                                        key(dd.item.key) { DetailsScreen(dd.item) { stack += Screen.Details(it) } }
+                                    }
+                                }
+                            }
+                            // настройки: фон притухает, панель выезжает справа
+                            AnimatedVisibility(top == Screen.Settings,
+                                enter = fadeIn(tween(260, easing = Smooth)), exit = fadeOut(tween(220, easing = Smooth))) {
+                                SettingsScreen(
+                                    onBack = { if (topNow == Screen.Settings) { runCatching { home.settingsReq.requestFocus() }; stack.removeLastOrNull() } },
+                                    onLogin = { stack += Screen.Login }, onYoutube = { stack += Screen.YtLogin }, onNetflix = { stack += Screen.NfLogin },
+                                    onPlex = { stack += Screen.PlexLogin },
+                                    panel = Modifier.animateEnterExit(
+                                        enter = slideInHorizontally(tween(380, easing = Smooth)) { it / 3 },
+                                        exit = slideOutHorizontally(tween(260, easing = Smooth)) { it / 3 }))
+                            }
                         }
                         Screen.Login -> LoginScreen(onDone = { stack.clear() })
                         Screen.PlexLogin -> PlexLoginScreen(onDone = { stack.clear() })
                         Screen.YtLogin -> YtLoginScreen(onDone = { stack.clear() })
                         Screen.NfLogin -> NetflixLoginScreen(onDone = { stack.clear() })
                         Screen.AppsEdit -> AppsEditScreen()
+                    }
                     }
                 }
                 BackHandler(enabled = top != null) { stack.removeLastOrNull() }

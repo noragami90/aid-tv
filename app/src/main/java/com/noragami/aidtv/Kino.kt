@@ -5,6 +5,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -218,7 +220,7 @@ fun DetailsScreen(item: KpItem, onOpen: (KpItem) -> Unit) {
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.45f to Bg.copy(alpha = 0f), .85f to Bg.copy(alpha = .9f), 1f to Bg)))
         }
         LazyColumn(contentPadding = PaddingValues(top = 56.dp, bottom = 40.dp)) {
-            item {
+            item(key = "info") {
                 Column(Modifier.padding(start = 48.dp, end = 48.dp).width(520.dp)) {
                     Text((sourceName(it) + if (it.isSerial) " · сериал" else " · фильм").uppercase(), color = Accent, fontSize = 10.sp, letterSpacing = 1.4.sp)
                     Text(it.title, color = Color.White, fontSize = 40.sp, lineHeight = 43.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
@@ -276,26 +278,31 @@ fun DetailsScreen(item: KpItem, onOpen: (KpItem) -> Unit) {
             }
             val d = details
             if (d != null && it.isSerial && d.videos.isNotEmpty()) {
-                item {
+                item(key = "seasons") {
                     val pills = rememberLazyListState()
                     LaunchedEffect(item.id, d.seasons.size) {
                         val i = d.seasons.indexOf(season)
                         if (i > 0) pills.scrollToItem(maxOf(0, i - 2))
                     }
-                    LazyRow(state = pills, contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 26.dp, bottom = 4.dp),
+                    LazyRow(state = pills, modifier = Modifier.animateItem(fadeInSpec = tween(400, easing = Smooth)),
+                        contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 26.dp, bottom = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         items(d.seasons) { s -> Pill("Сезон $s", s == season) { season = s } }
                     }
                 }
-                item {
-                    val eps = d.videos.filter { v -> v.season == season }
-                    LazyRow(contentPadding = PaddingValues(horizontal = 48.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-                        items(eps, key = { v -> v.id }) { v -> EpisodeCard(v) { PlayerActivity.play(ctx, it, d.videos, d.videos.indexOf(v)) } }
+                item(key = "episodes") {
+                    Crossfade(season, Modifier.animateItem(fadeInSpec = tween(400, easing = Smooth)), animationSpec = tween(260, easing = Smooth), label = "season") { sn ->
+                        val eps = d.videos.filter { v -> v.season == sn }
+                        LazyRow(contentPadding = PaddingValues(horizontal = 48.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+                            items(eps, key = { v -> v.id }) { v -> EpisodeCard(v) { PlayerActivity.play(ctx, it, d.videos, d.videos.indexOf(v)) } }
+                        }
                     }
                 }
             }
-            if (similar.isNotEmpty()) item {
-                Shelf("Похожие") { items(similar, key = { s -> s.key }) { s -> KpPosterCard(s) { onOpen(s) } } }
+            if (similar.isNotEmpty()) item(key = "similar") {
+                Box(Modifier.animateItem(fadeInSpec = tween(450, easing = Smooth))) {
+                    Shelf("Похожие") { items(similar, key = { s -> s.key }) { s -> KpPosterCard(s) { onOpen(s) } } }
+                }
             }
         }
     }
@@ -434,7 +441,12 @@ fun PosterGrid(items: List<KpItem>, grid: androidx.compose.foundation.lazy.grid.
         contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 12.dp, bottom = 40.dp),
         horizontalArrangement = Arrangement.spacedBy(13.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) { gridItems(items, key = { it.key }) { KpPosterCard(it) { onOpen(it) } } }
+    ) {
+        // постеры проявляются по мере загрузки, при смене выдачи (поиск, фильтр) — мягко
+        gridItems(items, key = { it.key }) {
+            Box(Modifier.animateItem(fadeInSpec = tween(380, easing = Smooth), placementSpec = null, fadeOutSpec = tween(160))) { KpPosterCard(it) { onOpen(it) } }
+        }
+    }
 }
 
 @Composable

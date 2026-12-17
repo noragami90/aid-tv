@@ -22,6 +22,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -113,7 +115,7 @@ private val HERO_H = 352.dp          // текст героя над первы�
 private val ROW1_H = 154.dp          // первый ряд: карточка в фокусе растёт до 212 dp
 val TABS = listOf("Поиск", "Главная", "Каналы", "Фильмы", "Сериалы", "История", "Игры", "Приложения")
 private val ICONS = listOf(Glyph.Search, Glyph.Home, Glyph.Tv, Glyph.Movie, Glyph.Serial, Glyph.History, Glyph.Games, Glyph.Apps)
-private val Smooth = FastOutSlowInEasing
+val Smooth = FastOutSlowInEasing
 // карточки, уехавшие влево, гаснут под меню, а не торчат из-под значков
 private fun Modifier.fadeUnderRail(): Modifier = this
     .graphicsLayer(compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen)
@@ -265,7 +267,11 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
     val colSpec = remember(density) { HomeScroll(state, with(density) { 84.dp.toPx() }) }
 
     Box(Modifier.fillMaxSize().background(Bg)) {
-        Crossfade(state.tab, Modifier.fillMaxSize(), animationSpec = tween(280, easing = Smooth), label = "tab") { tab ->
+        androidx.compose.animation.AnimatedContent(state.tab, Modifier.fillMaxSize(), label = "tab",
+            transitionSpec = {
+                (fadeIn(tween(360, delayMillis = 60, easing = Smooth)) + slideInVertically(tween(420, easing = Smooth)) { it / 40 }) togetherWith
+                    fadeOut(tween(180, easing = Smooth))
+            }) { tab ->
             when (tab) {
                 0 -> Box(Modifier.fillMaxSize().padding(start = RAIL)) { SearchScreen(onOpen, autoFocus = !state.railOpen) }
                 1 -> Box(Modifier.fillMaxSize()) {
@@ -275,29 +281,29 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
                         LazyColumn(state = list, contentPadding = PaddingValues(bottom = 60.dp), modifier = Modifier.fadeUnderRail()) {
                             item { HeroInfo(heroes, hi, Modifier.graphicsLayer { alpha = fade }) }
                             item { HeroRow(heroes, state, heroRow) { scope.launch { toTop(list) } } }
-                            item { HomeShelf("Приложения") { items(homeApps, key = { it.pkg }) { AppCard(it) { launch(it) } }; item { EditAppsCard(onEditApps) } } }
-                            if (live.isNotEmpty()) item { HomeShelf("Сейчас в эфире") { items(live, key = { it.key }) { ch -> TvChannelCard(ch, clock) { TvActivity.play(ctx, live, live.indexOf(ch)) } } } }
-                            else item { HomeShelf("Сейчас в эфире · пример") { items(Demo.channels) { ChannelCard(it) } } }
+                            item(key = "Приложения") { HomeShelf("Приложения") { items(homeApps, key = { it.pkg }) { AppCard(it) { launch(it) } }; item { EditAppsCard(onEditApps) } } }
+                            if (live.isNotEmpty()) item(key = "Сейчас в эфире") { HomeShelf("Сейчас в эфире") { items(live, key = { it.key }) { ch -> TvChannelCard(ch, clock) { TvActivity.play(ctx, live, live.indexOf(ch)) } } } }
+                            else item(key = "Сейчас в эфире · пример") { HomeShelf("Сейчас в эфире · пример") { items(Demo.channels) { ChannelCard(it) } } }
                             if (r != null) {
-                                if (r.watching.isNotEmpty() || nfCont.isNotEmpty() || pxCont.isNotEmpty()) item { HomeShelf("Продолжить просмотр") {
+                                if (r.watching.isNotEmpty() || nfCont.isNotEmpty() || pxCont.isNotEmpty()) item(key = "Продолжить просмотр") { HomeShelf("Продолжить просмотр") {
                                     // вперемешку: Plex, kino.pub, Netflix, Plex, …
                                     val mixed: List<Any> = mix(pxCont, r.watching, nfCont)
                                     items(mixed, key = { if (it is NfRecent) "nf" + it.id else "kp" + (it as KpItem).key }) { x ->
                                         if (x is NfRecent) NetflixCard(x) { Netflix.open(ctx, x) } else (x as KpItem).let { k -> KpWideCard(k) { onOpen(k) } }
                                     }
                                 } }
-                            } else if (pxCont.isNotEmpty()) item { HomeShelf("Продолжить просмотр") { items(pxCont, key = { it.key }) { k -> KpWideCard(k) { onOpen(k) } } } }
-                            else item { HomeShelf("Продолжить просмотр · пример") { items(Demo.resume) { WideCard(it) } } }
-                            if (youtube.isNotEmpty()) item { HomeShelf("YouTube · новое в подписках") { item { AppIconCard(ytApp, { if (ytApp != null) launch(ytApp) else YouTube.openHome(ctx) }) { YtLogo() } }; items(youtube, key = { it.id }) { v -> YtCard(v) { YouTube.open(ctx, v) } } } }
-                            else if (!ytOn && YouTube.configured) item { HomeShelf("YouTube") { item { YtConnectCard(onYoutube) } } }
-                            if (netflix.isNotEmpty()) item { HomeShelf("Netflix · ${Netflix.rowTitle}") { nfApp?.let { a -> item { AppIconCard(a, { launch(a) }) } }; items(netflix, key = { it.id }) { r -> NetflixCard(r) { Netflix.open(ctx, r) } } } }
-                            else if (!nfOn) item { HomeShelf("Netflix") { item { ConnectCard("Подключить Netflix", "Войдите на netflix.com — и здесь появится подборка для вас", onNetflix) } } }
+                            } else if (pxCont.isNotEmpty()) item(key = "Продолжить просмотр") { HomeShelf("Продолжить просмотр") { items(pxCont, key = { it.key }) { k -> KpWideCard(k) { onOpen(k) } } } }
+                            else item(key = "Продолжить просмотр · пример") { HomeShelf("Продолжить просмотр · пример") { items(Demo.resume) { WideCard(it) } } }
+                            if (youtube.isNotEmpty()) item(key = "YouTube · новое в подписках") { HomeShelf("YouTube · новое в подписках") { item { AppIconCard(ytApp, { if (ytApp != null) launch(ytApp) else YouTube.openHome(ctx) }) { YtLogo() } }; items(youtube, key = { it.id }) { v -> YtCard(v) { YouTube.open(ctx, v) } } } }
+                            else if (!ytOn && YouTube.configured) item(key = "YouTube") { HomeShelf("YouTube") { item { YtConnectCard(onYoutube) } } }
+                            if (netflix.isNotEmpty()) item(key = "Netflix · ${Netflix.rowTitle}") { HomeShelf("Netflix · ${Netflix.rowTitle}") { nfApp?.let { a -> item { AppIconCard(a, { launch(a) }) } }; items(netflix, key = { it.id }) { r -> NetflixCard(r) { Netflix.open(ctx, r) } } } }
+                            else if (!nfOn) item(key = "Netflix") { HomeShelf("Netflix") { item { ConnectCard("Подключить Netflix", "Войдите на netflix.com — и здесь появится подборка для вас", onNetflix) } } }
                             plexShelves(px, onPlex, onOpen)
                             if (r != null) {
-                                if (r.movies.isNotEmpty()) item { HomeShelf("Новые фильмы") { items(r.movies, key = { it.id }) { KpPosterCard(it) { onOpen(it) } } } }
-                                if (r.serials.isNotEmpty()) item { HomeShelf("Новые сериалы") { items(r.serials, key = { it.id }) { KpPosterCard(it) { onOpen(it) } } } }
-                                if (r.popular.isNotEmpty()) item { HomeShelf("Популярные сериалы") { items(r.popular, key = { it.id }) { KpPosterCard(it) { onOpen(it) } } } }
-                            } else item { HomeShelf("Новинки kino.pub · пример") { items(Demo.fresh) { PosterCard(it) } } }
+                                if (r.movies.isNotEmpty()) item(key = "Новые фильмы") { HomeShelf("Новые фильмы") { items(r.movies, key = { it.id }) { KpPosterCard(it) { onOpen(it) } } } }
+                                if (r.serials.isNotEmpty()) item(key = "Новые сериалы") { HomeShelf("Новые сериалы") { items(r.serials, key = { it.id }) { KpPosterCard(it) { onOpen(it) } } } }
+                                if (r.popular.isNotEmpty()) item(key = "Популярные сериалы") { HomeShelf("Популярные сериалы") { items(r.popular, key = { it.id }) { KpPosterCard(it) { onOpen(it) } } } }
+                            } else item(key = "Новинки kino.pub · пример") { HomeShelf("Новинки kino.pub · пример") { items(Demo.fresh) { PosterCard(it) } } }
                         }
                     }
                 }
@@ -338,7 +344,10 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
 
 /** Ряд главной: отступ слева — за меню. */
 @Composable
-fun HomeShelf(title: String, content: LazyListScope.() -> Unit) = Shelf(title, HOME_START, content)
+fun androidx.compose.foundation.lazy.LazyItemScope.HomeShelf(title: String, content: LazyListScope.() -> Unit) =
+    // ряд проявляется, когда подгрузился, а ряды ниже плавно отъезжают, а не прыгают
+    Box(Modifier.animateItem(fadeInSpec = tween(450, easing = Smooth), placementSpec = spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow),
+        fadeOutSpec = tween(200))) { Shelf(title, HOME_START, content) }
 
 // ---------- меню слева ----------
 
@@ -799,9 +808,9 @@ fun <T> mix(vararg lists: List<T>): List<T> =
 fun LazyListScope.plexShelves(px: PlexRows?, onPlex: () -> Unit, onOpen: (KpItem) -> Unit) {
     when {
         px != null -> {
-            if (px.movies.isNotEmpty()) item { HomeShelf("Plex · новые фильмы") { items(px.movies, key = { it.key }) { KpPosterCard(it) { onOpen(it) } } } }
-            if (px.shows.isNotEmpty()) item { HomeShelf("Plex · новые сериалы") { items(px.shows, key = { it.key }) { KpPosterCard(it) { onOpen(it) } } } }
+            if (px.movies.isNotEmpty()) item(key = "Plex · новые фильмы") { HomeShelf("Plex · новые фильмы") { items(px.movies, key = { it.key }) { KpPosterCard(it) { onOpen(it) } } } }
+            if (px.shows.isNotEmpty()) item(key = "Plex · новые сериалы") { HomeShelf("Plex · новые сериалы") { items(px.shows, key = { it.key }) { KpPosterCard(it) { onOpen(it) } } } }
         }
-        !Plex.loggedIn -> item { HomeShelf("Plex") { item { ConnectCard("Подключить Plex", "Вход по коду — и здесь появятся фильмы с вашего компьютера", onPlex) } } }
+        !Plex.loggedIn -> item(key = "Plex") { HomeShelf("Plex") { item { ConnectCard("Подключить Plex", "Вход по коду — и здесь появятся фильмы с вашего компьютера", onPlex) } } }
     }
 }
