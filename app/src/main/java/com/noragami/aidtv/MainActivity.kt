@@ -156,7 +156,8 @@ class MainActivity : ComponentActivity() {
                     val b = backTo[0]
                     if (top == null && b != null) { backTo[0] = null; delay(60); runCatching { b.requestFocus() } }
                 }
-                Box(Modifier.fillMaxSize().background(Bg)) {
+                // чёрный фон рисует только окно, без второго слоя на весь экран
+                Box(Modifier.fillMaxSize()) {
                     // главная ↔ экраны входа: мягкая смена вместо резкой
                     Crossfade(top.takeIf { it != null && it != Screen.Settings && it !is Screen.Details },
                         animationSpec = tween(300, easing = Smooth), label = "screen") { full ->
