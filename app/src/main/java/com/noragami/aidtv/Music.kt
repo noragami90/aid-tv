@@ -337,7 +337,11 @@ fun MusicScreen(entry: FocusRequester) {
     LazyColumn(contentPadding = PaddingValues(top = 28.dp, bottom = 50.dp)) {
         item {
             Column(Modifier.padding(start = 36.dp, bottom = 8.dp)) {
-                Text("Музыка", color = Ink, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Музыка", color = Ink, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.width(18.dp))
+                    SearchPill { searching = true }
+                }
                 Text("Ваш Spotify · звук на телевизоре", color = Mute, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
             }
         }
@@ -361,7 +365,6 @@ fun MusicScreen(entry: FocusRequester) {
                     LaunchedEffect(showNow) { if (showNow) rowState.animateScrollToItem(0) }
                     LazyRow(state = rowState, contentPadding = PaddingValues(start = 36.dp, end = 36.dp, top = 10.dp, bottom = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        item(key = "search") { SearchCard { searching = true } }
                         if (showNow && n != null) item(key = "now") {
                             NowCard(n, Modifier.focusRequester(entry)) { ctx.startActivity(Intent(ctx, MusicActivity::class.java)) }
                         }
@@ -427,12 +430,22 @@ private fun MusicSearch(onPlay: (AidMusic.Card, List<AidMusic.Card>) -> Unit) {
     }
 }
 
+/** «Поиск» — таблетка рядом с заголовком, как в Алиса ТВ: тёмная, в фокусе белая. */
+@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun SearchCard(onClick: () -> Unit) {
-    Tile(onClick, Modifier.width(110.dp).height(150.dp), radius = 16, scale = 1.05f) {
-        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            NavGlyph(Glyph.Search, Ink, Modifier.size(28.dp))
-            Text("Поиск", fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+private fun SearchPill(onClick: () -> Unit) {
+    var f by remember { mutableStateOf(false) }
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.onFocusChanged { f = it.isFocused }.tap(onClick),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Surf, contentColor = Ink, focusedContainerColor = Ink, focusedContentColor = Bg),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+    ) {
+        Row(Modifier.padding(start = 12.dp, end = 16.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            NavGlyph(Glyph.Search, if (f) Bg else Ink, Modifier.size(15.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Найти песню или исполнителя", fontSize = 13.sp, color = if (f) Bg else Mute)
         }
     }
 }
