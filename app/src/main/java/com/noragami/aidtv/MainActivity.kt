@@ -78,7 +78,7 @@ import java.util.Date
 import java.util.Locale
 
 // Палитра: почти чёрный фон, как в Алиса ТВ; спокойно, один приглушённый акцент
-val Bg = Color(0xFF0B0B0D)
+val Bg = Color(0xFF000000)   // чистый чёрный: на ЖК-телевизоре почти чёрный (0B0B0D) выглядел серым
 val Surf = Color(0xFF18181B)
 val Surf2 = Color(0xFF27272B)
 val Ink = Color(0xFFEDEDEF)
