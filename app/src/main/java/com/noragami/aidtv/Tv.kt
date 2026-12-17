@@ -64,6 +64,15 @@ fun TvLogo(ch: TvChannel, size: Int = 32) {
     }
 }
 
+/** Круглое лого канала — как в Алиса ТВ. */
+@Composable
+fun TvRoundLogo(ch: TvChannel, size: Int = 34) {
+    Box(Modifier.size(size.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Surf2), contentAlignment = Alignment.Center) {
+        if (ch.logo.isNotBlank()) AsyncImage(ch.logo, ch.name, Modifier.fillMaxSize().padding((size * .17f).dp), contentScale = ContentScale.Fit)
+        else Text(ch.name.take(2), color = Mute, fontSize = (size / 3.1).sp, fontWeight = FontWeight.Bold)
+    }
+}
+
 @Composable
 fun TvChannelCard(ch: TvChannel, now: Long, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val epg by Iptv.epg.collectAsState()
@@ -126,10 +135,7 @@ fun TvChannelTile(ch: TvChannel, number: Int, now: Long, modifier: Modifier = Mo
                 modifier = Modifier.padding(8.dp).clip(RoundedCornerShape(5.dp))
                     .background(Color.Black.copy(alpha = .5f)).padding(horizontal = 5.dp, vertical = 1.dp))
             Column(Modifier.fillMaxSize().padding(top = 58.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Surf2), contentAlignment = Alignment.Center) {
-                    if (ch.logo.isNotBlank()) AsyncImage(ch.logo, ch.name, Modifier.fillMaxSize().padding(7.dp), contentScale = ContentScale.Fit)
-                    else Text(ch.name.take(2), color = Mute, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                }
+                TvRoundLogo(ch, 40)
                 Text(ch.name, color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 15.sp,
                     modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp))
