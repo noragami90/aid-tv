@@ -407,7 +407,8 @@ private fun MusicSearch(onPlay: (AidMusic.Card, List<AidMusic.Card>) -> Unit) {
         now = 0
     }
     LaunchedEffect(Unit) { delay(80); runCatching { firstKey.requestFocus() } }
-    LazyColumn(contentPadding = PaddingValues(top = 24.dp, bottom = 50.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    // во всю ширину сразу: иначе список шириной с клавиатуру и стоит слева, пока нет результатов
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 24.dp, bottom = 50.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         item {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
