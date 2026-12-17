@@ -309,6 +309,7 @@ class TvActivity : ComponentActivity() {
      * в центре крупно время и название, у передачи в фокусе — описание, справа кадр и длительность.
      * Прошедшие — из архива (если он есть у канала), текущая — прямой эфир.
      */
+    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
     @androidx.compose.runtime.Composable
     private fun Guide() {
         val target = guideFor
@@ -386,6 +387,7 @@ class TvActivity : ComponentActivity() {
      * разделы — заголовками в списке. В строке номер, круглое лого, что идёт, кадр и «Ещё N мин».
      * «Вправо» — программа канала в фокусе, OK — переключиться.
      */
+    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
     @androidx.compose.runtime.Composable
     private fun Channels() {
         val now by rememberClock()
