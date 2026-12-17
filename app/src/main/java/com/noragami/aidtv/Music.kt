@@ -120,6 +120,9 @@ object AidMusic {
     val home: StateFlow<Home?> = _home
     private val _now = MutableStateFlow<Now?>(null)
     val now: StateFlow<Now?> = _now
+    private val _starting = MutableStateFlow<Card?>(null)
+    /** Что сейчас включаем (Spotify отвечает пару секунд) — плеер уже открыт и пишет «Включаю…». */
+    val starting: StateFlow<Card?> = _starting
     private val _streaming = MutableStateFlow(false)
     /** Звук Spotify сейчас идёт на телевизор. */
     val streaming: StateFlow<Boolean> = _streaming
@@ -245,6 +248,17 @@ object AidMusic {
         return err
     }
 
+    /** Включить и сразу открыть плеер; пока включается, повторные нажатия не считаются. */
+    fun start(ctx: Context, card: Card, row: List<Card> = emptyList()) {
+        if (_starting.value != null) return
+        _starting.value = card
+        ctx.startActivity(Intent(ctx, MusicActivity::class.java))
+        main.launch {
+            val err = try { play(card, row) } finally { _starting.value = null }
+            if (err != null) Toast.makeText(app, err, Toast.LENGTH_LONG).show()
+        }
+    }
+
     // ---------- звук
 
     fun startStream() {
@@ -303,14 +317,7 @@ fun MusicScreen(entry: FocusRequester) {
         AidMusic.load()
         while (true) { AidMusic.refreshNow(); delay(5_000) }
     }
-    fun play(c: AidMusic.Card, row: List<AidMusic.Card> = emptyList()) {
-        scope.launch {
-            Toast.makeText(ctx, "Включаю «${c.title}»", Toast.LENGTH_SHORT).show()
-            val err = AidMusic.play(c, row)
-            if (err != null) Toast.makeText(ctx, err, Toast.LENGTH_LONG).show()
-            else ctx.startActivity(Intent(ctx, MusicActivity::class.java))
-        }
-    }
+    fun play(c: AidMusic.Card, row: List<AidMusic.Card> = emptyList()) = AidMusic.start(ctx, c, row)
     val h = home
     LazyColumn(contentPadding = PaddingValues(top = 28.dp, bottom = 50.dp)) {
         item {
@@ -333,13 +340,17 @@ fun MusicScreen(entry: FocusRequester) {
             else -> {
                 val n = now
                 item {
-                    LazyRow(contentPadding = PaddingValues(start = 36.dp, end = 36.dp, top = 10.dp, bottom = 16.dp),
+                    val showNow = streaming && n != null && n.title.isNotBlank()
+                    val rowState = androidx.compose.foundation.lazy.rememberLazyListState()
+                    // появилось «Сейчас играет» — ряд к началу, чтобы карточку было видно
+                    LaunchedEffect(showNow) { if (showNow) rowState.animateScrollToItem(0) }
+                    LazyRow(state = rowState, contentPadding = PaddingValues(start = 36.dp, end = 36.dp, top = 10.dp, bottom = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        if (streaming && n != null && n.title.isNotBlank()) item(key = "now") {
+                        if (showNow && n != null) item(key = "now") {
                             NowCard(n, Modifier.focusRequester(entry)) { ctx.startActivity(Intent(ctx, MusicActivity::class.java)) }
                         }
                         itemsIndexed(h.hero, key = { _, c -> "hero" + c.special + c.title }) { i, c ->
-                            HeroMusicCard(c, if (i == 0 && !(streaming && n != null && n.title.isNotBlank())) Modifier.focusRequester(entry) else Modifier) { play(c) }
+                            HeroMusicCard(c, if (i == 0 && !showNow) Modifier.focusRequester(entry) else Modifier) { play(c) }
                         }
                     }
                 }
@@ -463,6 +474,7 @@ private fun MusicPlayer() {
     val ctx = LocalContext.current
     val now by AidMusic.now.collectAsState()
     val streaming by AidMusic.streaming.collectAsState()
+    val starting by AidMusic.starting.collectAsState()
     val scope = rememberCoroutineScope()
     val playFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
@@ -483,8 +495,9 @@ private fun MusicPlayer() {
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = .62f), 1f to Color.Black.copy(alpha = .82f))))
         if (n == null || n.title.isBlank()) {
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Сейчас ничего не играет", color = Ink, fontSize = 20.sp)
-                Text("Выберите подборку в разделе «Музыка»", color = Mute, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+                val st = starting
+                Text(if (st != null) "Включаю «${st.title}»…" else "Сейчас ничего не играет", color = Ink, fontSize = 20.sp)
+                if (st == null) Text("Выберите подборку в разделе «Музыка»", color = Mute, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
                 Spacer(Modifier.height(18.dp))
                 RoundButton(56, Modifier.focusRequester(playFocus), big = true, onClick = {
                     scope.launch { AidMusic.play(AidMusic.Card("mix", "", "Мой микс", "", "", special = "top")) }
@@ -492,7 +505,7 @@ private fun MusicPlayer() {
             }
             return@Box
         }
-        Row(Modifier.fillMaxSize().padding(start = 72.dp, end = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxSize().padding(start = 56.dp, end = 40.dp), verticalAlignment = Alignment.CenterVertically) {
             Crossfade(n.image, label = "cover", animationSpec = tween(500)) { url ->
                 Box(Modifier.size(300.dp).clip(RoundedCornerShape(16.dp)).background(Surf2)) {
                     if (url.isNotBlank()) AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -500,7 +513,9 @@ private fun MusicPlayer() {
             }
             Column(Modifier.padding(start = 40.dp).weight(1f)) {
                 val from = listOfNotNull(n.context.ifBlank { null }, if (!n.here && n.device.isNotBlank()) "на устройстве «${n.device}»" else null)
-                if (from.isNotEmpty()) Text(from.joinToString("  ·  "), color = Mute, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val st = starting
+                if (st != null) Text("Включаю «${st.title}»…", color = Accent, fontSize = 12.sp)
+                else if (from.isNotEmpty()) Text(from.joinToString("  ·  "), color = Mute, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(n.title, color = Ink, fontSize = 30.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     lineHeight = 36.sp, modifier = Modifier.padding(top = 6.dp))
                 Text(n.artists, color = Ink.copy(alpha = .78f), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -517,7 +532,7 @@ private fun MusicPlayer() {
                     Spacer(Modifier.weight(1f))
                     Text(mmss(n.duration), color = Mute, fontSize = 11.sp)
                 }
-                Row(Modifier.padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(Modifier.padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     RoundButton(44, on = n.shuffle, onClick = { act(if (n.shuffle) "shuffle_off" else "shuffle_on") }) { c -> PlayerIcon("shuffle", c) }
                     RoundButton(48, onClick = { act("previous") }) { c -> PlayerIcon("prev", c) }
                     RoundButton(64, Modifier.focusRequester(playFocus), big = true,
@@ -528,7 +543,7 @@ private fun MusicPlayer() {
                 if (!streaming && n.here) Text("Звук сейчас на станции — нажмите ▶, чтобы слушать здесь", color = Mute, fontSize = 11.sp,
                     modifier = Modifier.padding(top = 12.dp))
             }
-            if (n.queue.isNotEmpty()) Column(Modifier.width(230.dp).padding(start = 24.dp)) {
+            if (n.queue.isNotEmpty()) Column(Modifier.width(214.dp).padding(start = 22.dp)) {
                 Text("Далее", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 10.dp))
                 n.queue.take(6).forEach { q ->
                     Row(Modifier.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
