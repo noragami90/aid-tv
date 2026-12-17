@@ -417,11 +417,9 @@ fun CatalogScreen(type: String, onOpen: (KpItem) -> Unit, entry: FocusRequester 
         Column(Modifier.padding(start = 36.dp).width(168.dp).fillMaxHeight()) {
             Text(if (type == "movie") "Фильмы" else "Сериалы", color = Ink, fontSize = 24.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(start = 12.dp, top = 26.dp, bottom = 12.dp))
+            // выбранный жанр — светлой «таблеткой» над списком (видна, как список ни листай), нажать — сбросить
+            genres.firstOrNull { it.first == genre }?.let { (_, name) -> ChosenFilter(name) { genre = null } }
             LazyColumn(contentPadding = PaddingValues(bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                // выбранный жанр — белой «таблеткой» сверху, нажать — сбросить
-                genres.firstOrNull { it.first == genre }?.let { (_, name) ->
-                    item(key = "chosen") { ChosenFilter(name) { genre = null } }
-                }
                 kinds.forEachIndexed { i, (name, k) -> item(key = "k$i") {
                     FilterItem(name, i == kind) { if (k.startsWith("plex:") != plex) sort = 0; kind = i; genre = null }
                 } }
