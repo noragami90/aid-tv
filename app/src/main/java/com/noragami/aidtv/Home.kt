@@ -118,7 +118,7 @@ private fun Modifier.fadeUnderRail(): Modifier = this
     .graphicsLayer(compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen)
     .drawWithContent {
         drawContent()
-        val a = (RAIL * .7f).toPx(); val b = (HOME_START - 8.dp).toPx()
+        val a = (HOME_START - 16.dp).toPx(); val b = (HOME_START - 6.dp).toPx()
         drawRect(Brush.horizontalGradient(0f to Color.Transparent, a / size.width to Color.Transparent, b / size.width to Color.Black), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
     }
 // прокрутка рядов — пружиной без отскока: цель пересчитывается каждый кадр, tween от этого «ползёт»
