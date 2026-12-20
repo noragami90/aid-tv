@@ -150,6 +150,7 @@ private fun LazyListScope.rootPage(first: FocusRequester, from: SetPage?, open: 
         val ctx = LocalContext.current
         val prefs = remember { Prefs(ctx) }
         val link by AidEvents.link.collectAsState()
+        val aid by AidEvents.state.collectAsState()
         val chs by Iptv.channels.collectAsState()
         val reqs = remember { SetPage.entries.associateWith { FocusRequester() } }
         // вернулись из раздела — фокус на нём, иначе на первом пункте
@@ -158,7 +159,11 @@ private fun LazyListScope.rootPage(first: FocusRequester, from: SetPage?, open: 
         val v = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty() }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             SetItem("Телевизор", "Системные настройки, Wi-Fi и сеть", Glyph.Tv, r(SetPage.Tv)) { open(SetPage.Tv) }
-            SetItem("Аид", prefs.host + if (link == AidEvents.Link.ONLINE) " · на связи" else " · не на связи", Glyph.Orb, r(SetPage.Aid)) { open(SetPage.Aid) }
+            SetItem("Аид", prefs.host + when {
+                link != AidEvents.Link.ONLINE -> " · не на связи"
+                aid == "offline" -> " · на связи, колонка не подключена"
+                else -> " · на связи"
+            }, Glyph.Orb, r(SetPage.Aid)) { open(SetPage.Aid) }
             SetItem("kino.pub", if (KinoPub.loggedIn) "Вход выполнен" else "Не подключено", Glyph.Movie, r(SetPage.Kino)) { open(SetPage.Kino) }
             SetItem("Plex", if (Plex.loggedIn) "Сервер «${Plex.serverName}»" else "Не подключено", Glyph.Chevron, r(SetPage.Plex)) { open(SetPage.Plex) }
             SetItem("YouTube", if (YouTube.loggedIn) "Вход выполнен" else "Не подключено", Glyph.Play, r(SetPage.Yt)) { open(SetPage.Yt) }

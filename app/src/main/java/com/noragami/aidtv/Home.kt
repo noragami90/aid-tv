@@ -397,7 +397,7 @@ fun NavRail(state: HomeState, onSettings: () -> Unit, onEnter: () -> Boolean) {
             onEnter = onEnter, onClick = onSettings)
         val aid by AidEvents.state.collectAsState()
         val link by AidEvents.link.collectAsState()
-        Box(Modifier.padding(start = 9.dp, top = 10.dp)) { Orb(20.dp, listening = aid == "listening", on = link == AidEvents.Link.ONLINE && aid != "offline") }
+        Box(Modifier.padding(start = 9.dp, top = 10.dp)) { Orb(20.dp, listening = aid == "listening", on = link == AidEvents.Link.ONLINE) }
     }
 }
 
@@ -494,14 +494,13 @@ fun NavGlyph(g: Glyph, color: Color, modifier: Modifier) {
     }
 }
 
-/** Часы справа вверху — в тёмной «таблетке»; рядом — если Аид не на связи. */
+/** Часы справа вверху — в тёмной «таблетке»; рядом — если нет связи с сервером Аида (колонка тут ни при чём). */
 @Composable
 fun ClockPill(modifier: Modifier) {
-    val state by AidEvents.state.collectAsState()
     val link by AidEvents.link.collectAsState()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(5_000) } }
-    val online = link == AidEvents.Link.ONLINE && state != "offline"
+    val online = link == AidEvents.Link.ONLINE
     Row(
         modifier.padding(top = 16.dp, end = 24.dp).clip(RoundedCornerShape(50)).background(Color(0xD0141416))
             .padding(horizontal = 12.dp, vertical = 4.dp),

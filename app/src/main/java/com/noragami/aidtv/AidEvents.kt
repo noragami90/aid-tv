@@ -28,7 +28,7 @@ object AidEvents {
 
     private val _link = MutableStateFlow(Link.OFF)
     val link: StateFlow<Link> = _link
-    /** offline | idle | listening | thinking | speaking */
+    /** Состояние колонки: offline (не подключена) | idle | listening | thinking | speaking. Связь с сервером — [link]. */
     private val _state = MutableStateFlow("offline")
     val state: StateFlow<String> = _state
     private val _turn = MutableStateFlow<Turn?>(null)
@@ -104,6 +104,7 @@ object AidEvents {
 
     private fun retry(socket: WebSocket) {
         if (socket !== ws || !running) return
+        _link.value = Link.ERROR
         _state.value = "offline"
         Thread {
             Thread.sleep(retryMs)
