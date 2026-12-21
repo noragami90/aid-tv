@@ -59,8 +59,8 @@ data class KpVideo(
     val audios: List<String> = emptyList(),   // «LostFilm · RUS», по порядку дорожек в потоке
 )
 
-/** Файл одного качества: «1080p» и ссылка. */
-data class KpFile(val label: String, val h: Int, val url: String)
+/** Файл одного качества: «1080p» и ссылка; [w] — ширина кадра, 0 — не знаем. */
+data class KpFile(val label: String, val h: Int, val url: String, val w: Int = 0)
 
 /** Запись истории: что и когда смотрели последним в этом фильме/сериале. */
 data class KpHistory(val item: KpItem, val video: KpVideo, val lastSeen: Long)
@@ -266,7 +266,7 @@ object KinoPub {
                 ?: return@mapNotNull null
             val h = f.optInt("h")
             val q = f.optString("quality").ifBlank { "${h}p" }
-            KpFile(q + if (f.optString("codec") == "h265") " · HEVC" else "", h, url)
+            KpFile(q + if (f.optString("codec") == "h265") " · HEVC" else "", h, url, f.optInt("w"))
         }.sortedByDescending { it.h }.distinctBy { it.label }
         if (list.isEmpty()) throw KpError("Нет ссылки на видео")
         val subs = j.optJSONArray("subtitles")?.let { a ->

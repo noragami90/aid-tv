@@ -26,7 +26,10 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.ui.PlayerView
 import android.view.SurfaceView
 import androidx.compose.ui.platform.ComposeView
@@ -68,6 +71,7 @@ class PlayerActivity : ComponentActivity() {
         if (hasFocus) hideBars()
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -88,6 +92,8 @@ class PlayerActivity : ComponentActivity() {
 
         player = ExoPlayer.Builder(this)
             .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(30_000)
+            // буфер лежит в памяти приложения; по умолчанию он до 138 МБ — на 4K память кончалась и всё закрывалось
+            .setLoadControl(DefaultLoadControl.Builder().setTargetBufferBytes(BUFFER_BYTES).build())
             .build()
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setPreferredAudioLanguage("ru").setPreferredTextLanguage("ru")
@@ -161,10 +167,21 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
 
+            override fun onVideoSizeChanged(size: VideoSize) {
+                if (size.width > 0) Log.i(TAG, "картинка: ${size.width}×${size.height}, выбрано: ${files.getOrNull(quality)?.label}")
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 // Plex: исходный файл не играет (редкий кодек) — просим сервер перекодировать
                 if (plexFallback("Телевизор не тянет этот файл")) return
                 Toast.makeText(this@PlayerActivity, "Не удалось воспроизвести: ${error.errorCodeName}", Toast.LENGTH_LONG).show()
+            }
+        })
+        // тормозит картинка — видно в журнале: сколько кадров пропущено и сколько памяти занято
+        player.addAnalyticsListener(object : AnalyticsListener {
+            override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
+                val rt = Runtime.getRuntime()
+                Log.w(TAG, "пропущено кадров: $droppedFrames за $elapsedMs мс, память: ${(rt.totalMemory() - rt.freeMemory()) shr 20} из ${rt.maxMemory() shr 20} МБ")
             }
         })
         // Plex: звук TrueHD/DTS/Atmos ExoPlayer молча выключает и играет без звука — ловим это сами
@@ -233,8 +250,21 @@ class PlayerActivity : ComponentActivity() {
         heading.text = headingText()
         updateLabels()
         player.setMediaItem(item, posMs)
+        limitQuality(files[quality])
         player.prepare()
         player.playWhenReady = true
+    }
+
+    /**
+     * Поток kino.pub (hls4) собран из всех качеств сразу, и плеер сам берёт лучшее — хоть 4K при выбранном 1080p.
+     * Выбранное качество — потолок; ниже плеер опускается сам, если сеть не успевает. Сверяем по ширине:
+     * высота у широкоэкранных фильмов бывает 800 вместо 1080.
+     */
+    private fun limitQuality(f: KpFile) {
+        val w = when { plex -> 0; f.w > 0 -> f.w; else -> f.h * 16 / 9 }
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setMaxVideoSize(if (w > 0) w else Int.MAX_VALUE, Int.MAX_VALUE)
+            .build()
     }
 
     /** «Рождественская заварушка (2026)» или «Сериал · С1 Э3 · Название серии». */
@@ -393,6 +423,7 @@ class PlayerActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "AidPlayer"
+        private const val BUFFER_BYTES = 64 * 1024 * 1024   // 4K — секунд 15–25 запаса, 1080p — до 50
 
         fun play(context: Context, item: KpItem, videos: List<KpVideo>, index: Int, start: Int = -1) {
             Pending.videos = videos

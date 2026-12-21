@@ -30,6 +30,7 @@
         android:banner="@drawable/banner"
         android:theme="@style/Theme.AidTV"
         android:usesCleartextTraffic="true"
+        android:largeHeap="true"
         android:supportsRtl="false">
 
         <activity
