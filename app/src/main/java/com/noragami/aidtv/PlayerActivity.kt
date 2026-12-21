@@ -30,6 +30,8 @@ import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.PlayerView
 import android.view.SurfaceView
 import androidx.compose.ui.platform.ComposeView
@@ -54,6 +56,7 @@ class PlayerActivity : ComponentActivity() {
     private var files: List<KpFile> = emptyList()
     private var subs: List<Pair<String, String>> = emptyList()
     private var quality = 0
+    private var netBps = 0L                         // оценка скорости сети плеером — для журнала
     private lateinit var bar: LinearLayout          // кнопки под названием
     private lateinit var topPanel: LinearLayout          // верх панели: название + кнопки (как у kino.pub)
     private lateinit var heading: TextView
@@ -94,6 +97,9 @@ class PlayerActivity : ComponentActivity() {
             .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(30_000)
             // буфер лежит в памяти приложения; по умолчанию он до 138 МБ — на 4K память кончалась и всё закрывалось
             .setLoadControl(DefaultLoadControl.Builder().setTargetBufferBytes(BUFFER_BYTES).build())
+            // kino.pub отдаёт ~45 Мбит/с, а 4K нужно ~27–35. По умолчанию плеер считает доступными 70 % скорости
+            // и скачет между 4K и 1080p. Берём 90 %, а вниз — только когда запас меньше 15 с
+            .setTrackSelector(DefaultTrackSelector(this, AdaptiveTrackSelection.Factory(10_000, 15_000, 25_000, 0.9f)))
             .build()
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setPreferredAudioLanguage("ru").setPreferredTextLanguage("ru")
@@ -168,7 +174,7 @@ class PlayerActivity : ComponentActivity() {
             }
 
             override fun onVideoSizeChanged(size: VideoSize) {
-                if (size.width > 0) Log.i(TAG, "картинка: ${size.width}×${size.height}, выбрано: ${files.getOrNull(quality)?.label}")
+                if (size.width > 0) Log.i(TAG, "картинка: ${size.width}×${size.height}, выбрано: ${files.getOrNull(quality)?.label}, скорость сети: ${netBps / 1_000_000} Мбит/с")
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -179,6 +185,10 @@ class PlayerActivity : ComponentActivity() {
         })
         // тормозит картинка — видно в журнале: сколько кадров пропущено и сколько памяти занято
         player.addAnalyticsListener(object : AnalyticsListener {
+            override fun onBandwidthEstimate(eventTime: AnalyticsListener.EventTime, totalLoadTimeMs: Int, totalBytesLoaded: Long, bitrateEstimate: Long) {
+                netBps = bitrateEstimate
+            }
+
             override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
                 val rt = Runtime.getRuntime()
                 Log.w(TAG, "пропущено кадров: $droppedFrames за $elapsedMs мс, память: ${(rt.totalMemory() - rt.freeMemory()) shr 20} из ${rt.maxMemory() shr 20} МБ")
@@ -363,11 +373,11 @@ class PlayerActivity : ComponentActivity() {
         val v = videos.getOrNull(index) ?: return
         val sec = if (done) v.duration.coerceAtLeast((player.duration / 1000).toInt()) else (player.currentPosition / 1000).toInt()
         if (sec <= 0) return
+        // onStop: lifecycleScope вот-вот отменится — отправляем в фоне приложения
         if (plex) {
             val pv = if (v.duration > 0) v else v.copy(duration = (player.duration / 1000).toInt().coerceAtLeast(0))
-            // onStop: lifecycleScope вот-вот отменится — отправляем в фоне приложения
             kotlinx.coroutines.GlobalScope.launch { Plex.markTime(pv, sec, done, state) }
-        } else lifecycleScope.launch { KinoPub.markTime(itemId, v, sec) }
+        } else kotlinx.coroutines.GlobalScope.launch { KinoPub.markTime(itemId, v, sec) }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -423,7 +433,7 @@ class PlayerActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "AidPlayer"
-        private const val BUFFER_BYTES = 112 * 1024 * 1024   // 4K (~27 Мбит/с) — около 35 с; при запасе меньше 25 с плеер сбрасывает 4K до 1080p
+        private const val BUFFER_BYTES = 112 * 1024 * 1024   // 4K (~27 Мбит/с) — около 35 с
 
         fun play(context: Context, item: KpItem, videos: List<KpVideo>, index: Int, start: Int = -1) {
             Pending.videos = videos

@@ -52,6 +52,14 @@ object PlexStore {
         }
     }
 
+    /** Вернулись на главную: «Продолжить просмотр» — заново, остальное — если устарело. */
+    suspend fun refresh() {
+        load()
+        if (!Plex.loggedIn || rows.value == null || System.currentTimeMillis() - loadedAt < 5_000) return
+        val c = runCatching { Plex.continueWatching() }.getOrDefault(emptyList())
+        if (c.isNotEmpty()) rows.value = rows.value?.copy(cont = c)
+    }
+
     fun clear() { rows.value = null; sections.value = emptyList(); loadedAt = 0 }
 }
 

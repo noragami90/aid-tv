@@ -200,6 +200,15 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
     val px by PlexStore.rows.collectAsState()
     LaunchedEffect(Unit) { PlexStore.load() }
     val pxCont = px?.cont.orEmpty()
+    // Аид ТВ — главный экран и живёт сутками: после фильма и при каждом возврате обновляем «Продолжить просмотр»
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        val job = scope.launch { delay(2_500); launch { KinoStore.refresh() }; launch { PlexStore.refresh() } }  // плеер успевает отправить место
+        onPauseOrDispose { job.cancel() }
+    }
+    // Netflix отвечает позже остальных: пока фокус в ряду, его карточки не вставляем — иначе OK попадает не на ту
+    var contFocused by remember { mutableStateOf(false) }
+    var nfShown by remember { mutableStateOf(nfCont) }
+    LaunchedEffect(nfCont, contFocused) { if (!contFocused) nfShown = nfCont }
     val list = rememberLazyListState()
     val heroRow = rememberLazyListState()
     val gridFocus = remember { FocusRequester() }   // первая карточка «Игр» и «Приложений»
@@ -287,9 +296,9 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
                             if (live.isNotEmpty()) item(key = "Сейчас в эфире") { HomeShelf("Сейчас в эфире") { items(live, key = { it.key }) { ch -> TvChannelCard(ch, clock) { TvActivity.play(ctx, live, live.indexOf(ch)) } } } }
                             else item(key = "Сейчас в эфире · пример") { HomeShelf("Сейчас в эфире · пример") { items(Demo.channels) { ChannelCard(it) } } }
                             if (r != null) {
-                                if (r.watching.isNotEmpty() || nfCont.isNotEmpty() || pxCont.isNotEmpty()) item(key = "Продолжить просмотр") { HomeShelf("Продолжить просмотр") {
+                                if (r.watching.isNotEmpty() || nfShown.isNotEmpty() || pxCont.isNotEmpty()) item(key = "Продолжить просмотр") { HomeShelf("Продолжить просмотр", Modifier.onFocusChanged { contFocused = it.hasFocus }) {
                                     // вперемешку: Plex, kino.pub, Netflix, Plex, …
-                                    val mixed: List<Any> = mix(pxCont, r.watching, nfCont)
+                                    val mixed: List<Any> = mix(pxCont, r.watching, nfShown)
                                     items(mixed, key = { if (it is NfRecent) "nf" + it.id else "kp" + (it as KpItem).key }) { x ->
                                         if (x is NfRecent) NetflixCard(x) { Netflix.open(ctx, x) } else (x as KpItem).let { k -> KpWideCard(k) { onOpen(k) } }
                                     }
@@ -352,9 +361,9 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
 
 /** Ряд главной: отступ слева — за меню. */
 @Composable
-fun androidx.compose.foundation.lazy.LazyItemScope.HomeShelf(title: String, content: LazyListScope.() -> Unit) =
+fun androidx.compose.foundation.lazy.LazyItemScope.HomeShelf(title: String, modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) =
     // ряд проявляется, когда подгрузился, а ряды ниже плавно отъезжают, а не прыгают
-    Box(Modifier.animateItem(fadeInSpec = tween(450, easing = Smooth), placementSpec = spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow),
+    Box(modifier.animateItem(fadeInSpec = tween(450, easing = Smooth), placementSpec = spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow),
         fadeOutSpec = tween(200))) { Shelf(title, HOME_START, content) }
 
 // ---------- меню слева ----------

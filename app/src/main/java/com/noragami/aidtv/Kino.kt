@@ -95,6 +95,14 @@ object KinoStore {
             error.value = e.message.orEmpty()
         }
     }
+
+    /** Вернулись на главную: «Продолжить просмотр» — заново, остальное — если устарело. Пусто — скорее сбой сети, оставляем как было. */
+    suspend fun refresh() {
+        load()
+        if (System.currentTimeMillis() - loadedAt < 5_000) return
+        val w = KinoPub.watching()
+        if (w.isNotEmpty()) rows.value = rows.value?.copy(watching = w)
+    }
 }
 
 fun qualityLabel(q: Int) = when { q >= 2160 -> "4K"; q >= 1080 -> "1080p"; q >= 720 -> "720p"; else -> "" }
@@ -211,8 +219,13 @@ fun DetailsScreen(item: KpItem, onOpen: (KpItem) -> Unit) {
             similar = runCatching { similarOf(item) }.getOrDefault(emptyList())
         } catch (e: Exception) { error = e.message.orEmpty() }
     }
-    // вернулись из плеера — обновить «где остановились»
-    androidx.lifecycle.compose.LifecycleResumeEffect(item.key) { reload++; onPauseOrDispose { } }
+    // вернулись из плеера — обновить «где остановились»: сразу и ещё раз, когда плеер успеет отправить место
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    androidx.lifecycle.compose.LifecycleResumeEffect(item.key) {
+        reload++
+        val again = scope.launch { delay(2_500); reload++ }
+        onPauseOrDispose { again.cancel() }
+    }
     val it = details?.item ?: item
     Box(Modifier.fillMaxSize().background(Bg)) {
         Box(Modifier.fillMaxSize()) {
