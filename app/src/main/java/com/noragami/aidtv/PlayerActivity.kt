@@ -423,7 +423,7 @@ class PlayerActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "AidPlayer"
-        private const val BUFFER_BYTES = 64 * 1024 * 1024   // 4K — секунд 15–25 запаса, 1080p — до 50
+        private const val BUFFER_BYTES = 112 * 1024 * 1024   // 4K (~27 Мбит/с) — около 35 с; при запасе меньше 25 с плеер сбрасывает 4K до 1080p
 
         fun play(context: Context, item: KpItem, videos: List<KpVideo>, index: Int, start: Int = -1) {
             Pending.videos = videos
