@@ -118,17 +118,20 @@ fun itemMeta(it: KpItem): List<String> = listOfNotNull(
 // ---------- карточки ----------
 
 @Composable
-fun KpPosterCard(it: KpItem, onClick: () -> Unit) {
+fun KpPosterCard(it: KpItem, named: Boolean = false, onClick: () -> Unit) {
     Column(Modifier.width(110.dp)) {
         Tile(onClick, Modifier.width(110.dp).height(165.dp), radius = 10) {
             Box(Modifier.fillMaxSize().background(Surf2)) {
                 AsyncImage(it.poster, it.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
         }
+        // в поиске — ещё и название: по одному постеру фильм не всегда узнать
+        if (named) Text(it.title, color = Ink, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 2.dp, top = 10.dp))
         // под постером — оценка и год, как в Алиса ТВ
         val sub = listOfNotNull(it.rating.takeIf { r -> r > 0 }?.let { r -> "★ " + "%.1f".format(r).replace('.', ',') },
             it.year.takeIf { y -> y > 0 }?.toString()).joinToString(" · ")
-        if (sub.isNotBlank()) Text(sub, color = Mute, fontSize = 10.sp, maxLines = 1, modifier = Modifier.padding(start = 2.dp, top = 7.dp))
+        if (sub.isNotBlank()) Text(sub, color = Mute, fontSize = 10.sp, maxLines = 1, modifier = Modifier.padding(start = 2.dp, top = if (named) 2.dp else 7.dp))
     }
 }
 
@@ -536,7 +539,7 @@ fun PosterGrid(items: List<KpItem>, grid: androidx.compose.foundation.lazy.grid.
     ) {
         // постеры проявляются по мере загрузки, при смене выдачи (поиск, фильтр) — мягко
         gridItems(items, key = { it.key }) {
-            Box(Modifier.animateItem(fadeInSpec = tween(380, easing = Smooth), placementSpec = null, fadeOutSpec = tween(160))) { KpPosterCard(it) { onOpen(it) } }
+            Box(Modifier.animateItem(fadeInSpec = tween(380, easing = Smooth), placementSpec = null, fadeOutSpec = tween(160))) { KpPosterCard(it, named = true) { onOpen(it) } }
         }
     }
 }
