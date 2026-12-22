@@ -401,11 +401,10 @@ private fun MusicSearch(onPlay: (AidMusic.Card, List<AidMusic.Card>) -> Unit) {
     var now by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var found by remember { mutableStateOf(emptyList<AidMusic.Section>()) }
     var status by remember { mutableStateOf("") }
-    val firstKey = remember { FocusRequester() }
-    val findKey = remember { FocusRequester() }
-    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    val field = remember { FocusRequester() }
+    val firstFound = remember { FocusRequester() }
     val asked = remember { intArrayOf(0) }              // какое нажатие «Найти» уже выполнено
-    var toResults by remember { mutableStateOf(false) } // выбрали подсказку — фокус на найденное
+    var toResults by remember { mutableStateOf(false) } // «Найти» или подсказка — фокус на найденное
     val home by AidMusic.home.collectAsState()
     val hints = remember(q, found, home) {
         val known = found.flatMap { it.items }.sortedBy { it.kind != "artist" } + home?.run { hero + sections.flatMap { it.items } }.orEmpty()
@@ -421,23 +420,15 @@ private fun MusicSearch(onPlay: (AidMusic.Card, List<AidMusic.Card>) -> Unit) {
         ensureActive()   // набирают дальше — этот ответ уже не нужен
         found = secs
         status = when { err.isNotBlank() -> err; secs.isEmpty() -> "Ничего не нашлось"; else -> "" }
-        if (toResults) { toResults = false; if (secs.isNotEmpty()) { delay(150); focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Down) } }
+        if (toResults) { toResults = false; if (secs.isNotEmpty()) { delay(150); runCatching { firstFound.requestFocus() } } }
     }
-    LaunchedEffect(Unit) { delay(80); runCatching { firstKey.requestFocus() } }
+    LaunchedEffect(Unit) { delay(80); runCatching { field.requestFocus() } }
     // во всю ширину сразу: иначе список шириной с клавиатуру и стоит слева, пока нет результатов
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 24.dp, bottom = 50.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 18.dp, bottom = 50.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         item {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    NavGlyph(Glyph.Search, if (q.isEmpty()) Mute else Ink, Modifier.size(18.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text(q.ifEmpty { "Песня, исполнитель, альбом" }, color = if (q.isEmpty()) Mute else Ink, fontSize = 21.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Text(status.ifBlank { if (q.isEmpty()) "поиск по всему Spotify" else " " }, color = Dim, fontSize = 12.sp,
-                    modifier = Modifier.padding(top = 4.dp))
-                SearchHints(hints, findKey) { q = it; now++; toResults = true }
-                SearchKeyboard(q, { q = it; toResults = false }, { now++ }, firstKey, findKey)
+                SearchInput(q, "Песня, исполнитель, альбом", status.ifBlank { if (q.isEmpty()) "поиск по всему Spotify" else " " }, hints, field,
+                    onQ = { q = it; toResults = false }, onFind = { q = it; now++; toResults = true })
                 Spacer(Modifier.height(14.dp))
             }
         }
@@ -445,7 +436,9 @@ private fun MusicSearch(onPlay: (AidMusic.Card, List<AidMusic.Card>) -> Unit) {
             item(key = "found-" + s.title) {
                 Box(Modifier.fillMaxWidth()) {
                     Shelf(s.title, 36.dp) {
-                        itemsIndexed(s.items, key = { i, c -> c.uri + i }) { _, c -> CoverCard(c) { onPlay(c, s.items) } }
+                        itemsIndexed(s.items, key = { i, c -> c.uri + i }) { i, c ->
+                            Box(if (i == 0 && s === found.firstOrNull()) Modifier.focusRequester(firstFound) else Modifier) { CoverCard(c) { onPlay(c, s.items) } }
+                        }
                     }
                 }
             }

@@ -1,5 +1,11 @@
 package com.noragami.aidtv
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,7 +31,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -35,7 +40,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -55,17 +59,15 @@ private val NUM = listOf("1234567890", "-:.,!?'&")
 private val OnWhiteKey = Color(0xFF111114)
 
 @Composable
-fun SearchScreen(onOpen: (KpItem) -> Unit, autoFocus: Boolean = true) {
+fun SearchScreen(onOpen: (KpItem) -> Unit, autoFocus: Boolean = true, field: FocusRequester = remember { FocusRequester() }) {
     var q by remember { mutableStateOf("") }
     var found by remember { mutableStateOf(emptyList<KpItem>()) }
     var status by remember { mutableStateOf("") }
     var now by remember { mutableIntStateOf(0) } // «Найти» — искать сразу, без паузы
-    val firstKey = remember { FocusRequester() }
-    val findKey = remember { FocusRequester() }
+    val firstFound = remember { FocusRequester() }
     val grid = rememberLazyGridState()
-    val focus = LocalFocusManager.current
     val asked = remember { intArrayOf(0) }              // какое нажатие «Найти» уже выполнено
-    var toResults by remember { mutableStateOf(false) } // выбрали подсказку — фокус на найденное
+    var toResults by remember { mutableStateOf(false) } // «Найти» или подсказка — фокус на найденное
     val home by KinoStore.rows.collectAsState()
     val plex by PlexStore.rows.collectAsState()
     val hints = remember(q, found, home, plex) {
@@ -82,29 +84,72 @@ fun SearchScreen(onOpen: (KpItem) -> Unit, autoFocus: Boolean = true) {
         status = "Ищу…"
         try {
             found = searchAll(q.trim())
+            grid.scrollToItem(0)
             status = if (found.isEmpty()) "Ничего не нашлось" else ""
         } catch (e: kotlinx.coroutines.CancellationException) { throw e   // набирают дальше
         } catch (e: Exception) { status = "Поиск не удался: ${e.message}" }
-        if (toResults) { toResults = false; if (found.isNotEmpty()) { delay(150); focus.moveFocus(FocusDirection.Down) } }
+        if (toResults) { toResults = false; if (found.isNotEmpty()) { delay(150); runCatching { firstFound.requestFocus() } } }
     }
     if (!KinoPub.loggedIn && !Plex.loggedIn) { NeedLogin(); return }
-    Column(Modifier.fillMaxSize().padding(top = 26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            NavGlyph(Glyph.Search, if (q.isEmpty()) Mute else Ink, Modifier.size(18.dp))
-            Spacer(Modifier.width(10.dp))
-            Text(q.ifEmpty { "Найдётся всё" }, color = if (q.isEmpty()) Mute else Ink, fontSize = 21.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Text(status.ifBlank { if (q.isEmpty()) "фильмы и сериалы kino.pub и Plex" else " " }, color = Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-        SearchHints(hints, findKey) { q = it; now++; toResults = true }
-        SearchKeyboard(q, { q = it; toResults = false }, { now++ }, firstKey, findKey)
+    Column(Modifier.fillMaxSize().padding(top = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        SearchInput(q, "Найдётся всё", status.ifBlank { if (q.isEmpty()) "фильмы и сериалы kino.pub и Plex" else " " }, hints, field,
+            onQ = { q = it; toResults = false }, onFind = { q = it; now++; toResults = true })
         Box(Modifier.fillMaxWidth().weight(1f)) {
             if (q.isEmpty()) Text("Наберите название — результаты появятся ниже", color = Dim, fontSize = 13.sp,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 28.dp))
-            PosterGrid(found, grid, onOpen)
+            PosterGrid(found, grid, onOpen, firstFound)
         }
     }
     // из меню слева вкладка открывается без фокуса — он остаётся в меню
-    LaunchedEffect(Unit) { if (autoFocus) { delay(60); runCatching { firstKey.requestFocus() } } }
+    LaunchedEffect(Unit) { if (autoFocus) { delay(60); runCatching { field.requestFocus() } } }
+}
+
+/**
+ * Ввод запроса: строка, под ней — подсказки и клавиатура. Клавиатура открыта, только пока фокус здесь:
+ * встали на строку — открылась, ушли к найденному или в меню — свернулась, и найденному больше места.
+ */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun SearchInput(q: String, placeholder: String, note: String, hints: List<String>, field: FocusRequester,
+                onQ: (String) -> Unit, onFind: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    var onField by remember { mutableStateOf(false) }
+    val firstKey = remember { FocusRequester() }
+    val findKey = remember { FocusRequester() }
+    // открылась — сразу на буквы; «вверх» с букв на строку потом не перехватываем
+    LaunchedEffect(open) {
+        for (n in 0 until 8) { if (!open || !onField) break; delay(60); runCatching { firstKey.requestFocus() } }
+    }
+    Column(Modifier.onFocusChanged { open = it.hasFocus }, horizontalAlignment = Alignment.CenterHorizontally) {
+        val toKeys = { runCatching { firstKey.requestFocus() }; Unit }
+        Surface(
+            onClick = toKeys,
+            modifier = Modifier.widthIn(min = 340.dp, max = 560.dp).height(40.dp).focusRequester(field)
+                .onFocusChanged { onField = it.isFocused }.tap { runCatching { field.requestFocus() } },
+            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
+            colors = ClickableSurfaceDefaults.colors(
+                containerColor = Surf, contentColor = Ink, focusedContainerColor = Color.White, focusedContentColor = OnWhiteKey),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        ) {
+            val color = if (onField) OnWhiteKey else if (q.isEmpty()) Mute else Ink
+            Box(Modifier.widthIn(min = 340.dp).height(40.dp).padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    NavGlyph(Glyph.Search, color, Modifier.size(17.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(q.ifEmpty { placeholder }, color = color, fontSize = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        Text(note, color = Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+        AnimatedVisibility(open,
+            enter = fadeIn(tween(220, easing = Smooth)) + expandVertically(tween(260, easing = Smooth)),
+            exit = fadeOut(tween(140, easing = Smooth)) + shrinkVertically(tween(240, easing = Smooth))) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                SearchHints(hints, findKey, onFind)
+                SearchKeyboard(q, onQ, { onFind(q) }, firstKey, findKey)
+            }
+        }
+    }
 }
 
 private fun hintNorm(s: String) = s.lowercase().replace('ё', 'е').trim()

@@ -529,7 +529,7 @@ private fun ChosenFilter(text: String, onClear: () -> Unit) {
 }
 
 @Composable
-fun PosterGrid(items: List<KpItem>, grid: androidx.compose.foundation.lazy.grid.LazyGridState, onOpen: (KpItem) -> Unit) {
+fun PosterGrid(items: List<KpItem>, grid: androidx.compose.foundation.lazy.grid.LazyGridState, onOpen: (KpItem) -> Unit, first: FocusRequester) {
     LazyVerticalGrid(
         state = grid,
         columns = GridCells.Adaptive(110.dp),
@@ -539,7 +539,8 @@ fun PosterGrid(items: List<KpItem>, grid: androidx.compose.foundation.lazy.grid.
     ) {
         // постеры проявляются по мере загрузки, при смене выдачи (поиск, фильтр) — мягко
         gridItems(items, key = { it.key }) {
-            Box(Modifier.animateItem(fadeInSpec = tween(380, easing = Smooth), placementSpec = null, fadeOutSpec = tween(160))) { KpPosterCard(it, named = true) { onOpen(it) } }
+            Box(Modifier.then(if (it.key == items.firstOrNull()?.key) Modifier.focusRequester(first) else Modifier)
+                .animateItem(fadeInSpec = tween(380, easing = Smooth), placementSpec = null, fadeOutSpec = tween(160))) { KpPosterCard(it, named = true) { onOpen(it) } }
         }
     }
 }

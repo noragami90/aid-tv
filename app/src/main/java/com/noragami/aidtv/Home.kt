@@ -299,6 +299,8 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
                         1 -> right()
                         else -> list.scrollToItem(0)
                     }
+                    // поиск: на найденный фильм, где были, иначе — в строку ввода
+                    state.tab == 0 -> if (n == 0 && LastFocus.req != null) runCatching { LastFocus.req?.requestFocus() } else runCatching { contentFocus.requestFocus() }
                     // сразу на карточки, а не на ближайший фильтр
                     n % 2 == 0 && state.tab >= 7 -> runCatching { gridFocus.requestFocus() }
                     n % 2 == 0 && state.tab in 2..5 -> runCatching { contentFocus.requestFocus() }
@@ -319,7 +321,7 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
                     fadeOut(tween(180, easing = Smooth))
             }) { tab ->
             when (tab) {
-                0 -> Box(Modifier.fillMaxSize().padding(start = RAIL)) { SearchScreen(onOpen, autoFocus = !state.railOpen) }
+                0 -> Box(Modifier.fillMaxSize().padding(start = RAIL)) { SearchScreen(onOpen, autoFocus = !state.railOpen, field = contentFocus) }
                 1 -> Box(Modifier.fillMaxSize()) {
                     Backdrop(heroes[hi].tint, heroes[hi].image, Modifier.fillMaxSize().graphicsLayer { alpha = .25f + .75f * fade })
                     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides colSpec) {
