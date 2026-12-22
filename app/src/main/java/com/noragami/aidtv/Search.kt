@@ -51,7 +51,7 @@ import kotlinx.coroutines.delay
 
 private val RU = listOf("ЙЦУКЕНГШЩЗХЪ", "ФЫВАПРОЛДЖЭ", "ЯЧСМИТЬБЮ")
 private val EN = listOf("QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM")
-private val NUM = listOf("1234567890", "-:.,!?'&", "")
+private val NUM = listOf("1234567890", "-:.,!?'&")
 private val OnWhiteKey = Color(0xFF111114)
 
 @Composable
@@ -69,7 +69,9 @@ fun SearchScreen(onOpen: (KpItem) -> Unit, autoFocus: Boolean = true) {
     val home by KinoStore.rows.collectAsState()
     val plex by PlexStore.rows.collectAsState()
     val hints = remember(q, found, home, plex) {
-        val known = found + home?.run { watching + hot + movies + serials + popular }.orEmpty() + plex?.run { cont + movies + shows }.orEmpty()
+        // недосмотренное — первым, потом найденное и то, что уже загружено для главной
+        val known = home?.watching.orEmpty() + plex?.cont.orEmpty() + found +
+            home?.run { hot + movies + serials + popular }.orEmpty() + plex?.run { movies + shows }.orEmpty()
         hintsFor(q, known.map { it.title } + known.map { it.original })
     }
     LaunchedEffect(q, now) {
@@ -159,16 +161,15 @@ fun SearchKeyboard(q: String, onQ: (String) -> Unit, onFind: () -> Unit, firstKe
                 letters.forEachIndexed { i, c ->
                     Key(c.toString(), req = if (r == 0 && i == 0) firstKey else null) { if (q.length < 60) onQ(q + c.lowercaseChar()) }
                 }
-                when (r) {
-                    0 -> Key("", 52.dp, erase = true) { onQ(q.dropLast(1)) }
-                    1 -> Key(if (layout == 1) "RU" else "EN", 52.dp) { layout = if (layout == 1) 0 else 1 }
-                    else -> {
-                        Key("пробел", 96.dp) { if (q.isNotEmpty() && !q.endsWith(" ")) onQ("$q ") }
-                        Key("НАЙТИ", 72.dp, req = findKey) { if (q.trim().length >= 2) onFind() }
-                        Key(if (layout == 2) "АБВ" else "&123", 60.dp) { layout = if (layout == 2) 0 else 2 }
-                    }
-                }
             }
+        }
+        // служебные — отдельным рядом: рядом с буквами они сдвигали бы раскладку
+        Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+            Key(if (layout == 2) "АБВ" else "&123", 60.dp) { layout = if (layout == 2) 0 else 2 }
+            Key(if (layout == 1) "RU" else "EN", 52.dp) { layout = if (layout == 1) 0 else 1 }
+            Key("пробел", 120.dp) { if (q.isNotEmpty() && !q.endsWith(" ")) onQ("$q ") }
+            Key("", 52.dp, erase = true) { onQ(q.dropLast(1)) }
+            Key("НАЙТИ", 72.dp, req = findKey) { if (q.trim().length >= 2) onFind() }
         }
     }
 }
