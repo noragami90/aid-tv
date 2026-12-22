@@ -398,7 +398,11 @@ fun androidx.compose.foundation.lazy.LazyItemScope.HomeShelf(title: String, modi
 fun NavRail(state: HomeState, onSettings: () -> Unit, onStay: () -> Unit, onEnter: (Boolean) -> Unit) {
     var focused by remember { mutableIntStateOf(NONE) }
     val open = focused != NONE
-    LaunchedEffect(open) { state.railOpen = open }
+    // сразу, а не со следующим кадром: иначе выход из меню решит, что фокус ещё здесь, и шагнёт дальше нужной карточки
+    val onFocus = { i: Int, f: Boolean ->
+        if (f) { focused = i; onStay() } else if (focused == i) focused = NONE
+        state.railOpen = focused != NONE
+    }
     // вкладка меняется, когда фокус задержался на пункте, — как в Алиса ТВ, без нажатия OK
     LaunchedEffect(focused) { if (focused >= 0 && focused != state.tab) { delay(260); state.tab = focused } }
     // меню само прячется, если в нём ничего не нажимают: фокус уходит на содержимое вкладки
@@ -418,12 +422,12 @@ fun NavRail(state: HomeState, onSettings: () -> Unit, onStay: () -> Unit, onEnte
         Spacer(Modifier.weight(1f))
         TABS.forEachIndexed { i, name ->
             RailItem(name, ICONS[i], current = i == state.tab, open = open, req = state.railReq[i],
-                onFocus = { f -> if (f) { focused = i; onStay() } else if (focused == i) focused = NONE },
+                onFocus = { f -> onFocus(i, f) },
                 onEnter = { onEnter(false) }, onClick = { state.tab = i; onEnter(true) })   // OK на «Главной» — наверх
         }
         Spacer(Modifier.weight(1.3f))
         RailItem("Настройки", Glyph.Gear, current = false, open = open, req = state.settingsReq,
-            onFocus = { f -> if (f) { focused = SETTINGS; onStay() } else if (focused == SETTINGS) focused = NONE },
+            onFocus = { f -> onFocus(SETTINGS, f) },
             onEnter = { onEnter(false) }, onClick = onSettings)
         val aid by AidEvents.state.collectAsState()
         val link by AidEvents.link.collectAsState()
