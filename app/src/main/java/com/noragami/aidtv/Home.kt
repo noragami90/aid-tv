@@ -274,6 +274,41 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
         if (!state.railOpen) runCatching { state.railReq[state.tab].requestFocus() }
         else if (state.tab != 1) { state.tab = 1; runCatching { state.railReq[1].requestFocus() } }
     }
+    // Из меню — на содержимое вкладки. Нужной карточки может не быть на экране (ряд прокручен, вкладка ещё
+    // собирается), и тогда фокус молча остаётся в меню — поэтому пробуем, пока он правда не уйдёт.
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val leaving = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
+    LaunchedEffect(state.tab) { LastFocus.req = null }   // карточка с прошлой вкладки
+    val leaveRail: (Boolean) -> Unit = { toTop ->
+        leaving[0]?.cancel()
+        leaving[0] = scope.launch {
+            if (toTop && state.tab == 1) list.scrollToItem(0)
+            for (n in 0 until 10) {
+                val right = { focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Right) }
+                when {
+                    // главная наверху — на карточку первого ряда, что выбрана сейчас
+                    state.tab == 1 && list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 60 -> if (state.heroReqs.isNotEmpty()) {
+                        val i = state.hero.mod(state.heroReqs.size)
+                        // фон листается сам, и карточка могла уехать за край ряда
+                        if (n > 1 || heroRow.layoutInfo.visibleItemsInfo.none { it.index == i }) heroRow.scrollToItem(i)
+                        runCatching { state.heroReqs[i].requestFocus() }
+                    }
+                    // главная прокручена — туда, где были; не вышло — вправо; совсем никак — наверх
+                    state.tab == 1 -> when (n) {
+                        0 -> runCatching { LastFocus.req?.requestFocus() }
+                        1 -> right()
+                        else -> list.scrollToItem(0)
+                    }
+                    // сразу на карточки, а не на ближайший фильтр
+                    n % 2 == 0 && state.tab >= 7 -> runCatching { gridFocus.requestFocus() }
+                    n % 2 == 0 && state.tab in 2..5 -> runCatching { contentFocus.requestFocus() }
+                    else -> right()
+                }
+                delay(80)
+                if (!state.railOpen) break
+            }
+        }
+    }
     val density = LocalDensity.current
     val colSpec = remember(density) { HomeScroll(state, with(density) { 84.dp.toPx() }) }
 
@@ -341,19 +376,7 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
                 }
             }
         }
-        NavRail(state, onSettings, onEnter = {
-            when {
-                // главная наверху — на карточку первого ряда; ниже и на других вкладках — обычная навигация вправо
-                state.tab == 1 && list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 60 ->
-                    // на ту карточку, что выбрана сейчас (она на экране), а не на первую — та могла уехать за край
-                    runCatching { state.heroReqs[state.hero.mod(state.heroReqs.size)].requestFocus() }.isSuccess ||
-                        runCatching { state.heroReq.requestFocus() }.isSuccess
-                state.tab >= 7 -> runCatching { gridFocus.requestFocus() }.isSuccess
-                // «вправо» из меню — сразу на карточки, а не на ближайший фильтр
-                state.tab in 2..5 -> runCatching { contentFocus.requestFocus() }.isSuccess
-                else -> false
-            }
-        })
+        NavRail(state, onSettings, onStay = { leaving[0]?.cancel() }, onEnter = leaveRail)
         ClockPill(Modifier.align(Alignment.TopEnd))
         AidCard(Modifier.align(Alignment.BottomStart))
     }
@@ -370,20 +393,16 @@ fun androidx.compose.foundation.lazy.LazyItemScope.HomeShelf(title: String, modi
 
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-fun NavRail(state: HomeState, onSettings: () -> Unit, onEnter: () -> Boolean) {
+fun NavRail(state: HomeState, onSettings: () -> Unit, onStay: () -> Unit, onEnter: (Boolean) -> Unit) {
     var focused by remember { mutableIntStateOf(NONE) }
     val open = focused != NONE
     LaunchedEffect(open) { state.railOpen = open }
     // вкладка меняется, когда фокус задержался на пункте, — как в Алиса ТВ, без нажатия OK
     LaunchedEffect(focused) { if (focused >= 0 && focused != state.tab) { delay(260); state.tab = focused } }
-    // меню само прячется, если в нём ничего не нажимают: фокус уходит на содержимое вкладки.
-    // В «Поиске» не прячем — справа там поле ввода, и фокус на нём открыл бы клавиатуру.
-    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    // меню само прячется, если в нём ничего не нажимают: фокус уходит на содержимое вкладки
     LaunchedEffect(focused, state.covered) {
         if (focused == NONE || state.covered) return@LaunchedEffect
-        delay(RAIL_IDLE_MS)
-        if (state.tab == 0 || state.covered) return@LaunchedEffect
-        if (!onEnter()) focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Right)
+        while (true) { delay(RAIL_IDLE_MS); onEnter(false) }   // не ушёл (вкладка ещё грузится) — попробуем снова
     }
     val shadeA by animateFloatAsState(if (open) 1f else 0f, tween(300, easing = Smooth), label = "rail-shade")
     Box(Modifier.fillMaxHeight().width(460.dp).graphicsLayer { alpha = shadeA }
@@ -397,13 +416,13 @@ fun NavRail(state: HomeState, onSettings: () -> Unit, onEnter: () -> Boolean) {
         Spacer(Modifier.weight(1f))
         TABS.forEachIndexed { i, name ->
             RailItem(name, ICONS[i], current = i == state.tab, open = open, req = state.railReq[i],
-                onFocus = { f -> if (f) focused = i else if (focused == i) focused = NONE },
-                onEnter = onEnter, onClick = { state.tab = i; onEnter() })
+                onFocus = { f -> if (f) { focused = i; onStay() } else if (focused == i) focused = NONE },
+                onEnter = { onEnter(false) }, onClick = { state.tab = i; onEnter(true) })   // OK на «Главной» — наверх
         }
         Spacer(Modifier.weight(1.3f))
         RailItem("Настройки", Glyph.Gear, current = false, open = open, req = state.settingsReq,
-            onFocus = { f -> if (f) focused = SETTINGS else if (focused == SETTINGS) focused = NONE },
-            onEnter = onEnter, onClick = onSettings)
+            onFocus = { f -> if (f) { focused = SETTINGS; onStay() } else if (focused == SETTINGS) focused = NONE },
+            onEnter = { onEnter(false) }, onClick = onSettings)
         val aid by AidEvents.state.collectAsState()
         val link by AidEvents.link.collectAsState()
         Box(Modifier.padding(start = 9.dp, top = 10.dp)) { Orb(20.dp, listening = aid == "listening", on = link == AidEvents.Link.ONLINE) }
@@ -417,13 +436,13 @@ private const val SETTINGS = -1
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun RailItem(name: String, icon: Glyph, current: Boolean, open: Boolean, req: FocusRequester,
-                     onFocus: (Boolean) -> Unit, onEnter: () -> Boolean, onClick: () -> Unit) {
+                     onFocus: (Boolean) -> Unit, onEnter: () -> Unit, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Surface(
         onClick = onClick,
         modifier = Modifier.padding(vertical = 2.dp).focusRequester(req)
             .onFocusChanged { focused = it.isFocused; onFocus(it.isFocused) }
-            .onPreviewKeyEvent { e -> e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight && onEnter() }
+            .onPreviewKeyEvent { e -> (e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight).also { if (it) onEnter() } }
             .tap(onClick),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
         colors = ClickableSurfaceDefaults.colors(
