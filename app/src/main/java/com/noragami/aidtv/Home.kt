@@ -139,6 +139,15 @@ class HomeState {
     val settingsReq = FocusRequester() // «Настройки» в меню — сюда фокус после закрытия панели настроек
     val railReq = List(TABS.size) { FocusRequester() }
     val heroReq = FocusRequester()        // первая карточка первого ряда
+    var tabAt = 0L                        // когда сменили вкладку: прежняя ещё гаснет, и фокус мог бы уйти на неё
+
+    /** Открыть вкладку. Номер не из списка («нигде», «Настройки») не принимаем — на нём меню падало. */
+    fun go(i: Int) {
+        if (i !in TABS.indices || i == tab) return
+        LastFocus.req = null
+        tabAt = android.os.SystemClock.uptimeMillis()
+        tab = i
+    }
 }
 
 /** Большой фон и первый ряд главной: фильм kino.pub, Netflix, Plex, приглашение войти или пример. */
@@ -272,7 +281,7 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
     // (после входа в Netflix и т. п.), и тогда её обработчик перехватывал бы «Назад» у карточки.
     BackHandler(enabled = !state.covered) {
         if (!state.railOpen) runCatching { state.railReq[state.tab].requestFocus() }
-        else if (state.tab != 1) { state.tab = 1; runCatching { state.railReq[1].requestFocus() } }
+        else if (state.tab != 1) { state.go(1); runCatching { state.railReq[1].requestFocus() } }
     }
     // Из меню — на содержимое вкладки. Нужной карточки может не быть на экране (ряд прокручен, вкладка ещё
     // собирается), и тогда фокус молча остаётся в меню — поэтому пробуем, пока он правда не уйдёт.
@@ -282,6 +291,7 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
     val leaveRail: (Boolean) -> Unit = { toTop ->
         leaving[0]?.cancel()
         leaving[0] = scope.launch {
+            delay((state.tabAt + 260 - android.os.SystemClock.uptimeMillis()).coerceIn(0, 260))
             // к первой карточке, как «Домой» на пульте: ряд, собравшись заново, сам ставит фокус на неё
             suspend fun top() { state.hero = 0; list.scrollToItem(0); heroRow.scrollToItem(0) }
             if (toTop && state.tab == 1) top()
@@ -406,7 +416,10 @@ fun NavRail(state: HomeState, onSettings: () -> Unit, onStay: () -> Unit, onEnte
         state.railOpen = focused != NONE
     }
     // вкладка меняется, когда фокус задержался на пункте, — как в Алиса ТВ, без нажатия OK
-    LaunchedEffect(focused) { if (focused >= 0 && focused != state.tab) { delay(260); state.tab = focused } }
+    LaunchedEffect(focused) { 
+        val i = focused   // за время паузы фокус мог уйти из меню
+        if (i >= 0 && i != state.tab) { delay(260); if (focused == i) state.go(i) }
+    }
     // меню само прячется, если в нём ничего не нажимают: фокус уходит на содержимое вкладки
     LaunchedEffect(focused, state.covered) {
         if (focused == NONE || state.covered) return@LaunchedEffect
@@ -425,7 +438,7 @@ fun NavRail(state: HomeState, onSettings: () -> Unit, onStay: () -> Unit, onEnte
         TABS.forEachIndexed { i, name ->
             RailItem(name, ICONS[i], current = i == state.tab, open = open, req = state.railReq[i],
                 onFocus = { f -> onFocus(i, f) },
-                onEnter = { onEnter(false) }, onClick = { state.tab = i; onEnter(true) })   // OK на «Главной» — наверх
+                onEnter = { val same = state.tab == i; state.go(i); onEnter(!same) }, onClick = { state.go(i); onEnter(true) })   // OK на «Главной» — наверх
         }
         Spacer(Modifier.weight(1.3f))
         RailItem("Настройки", Glyph.Gear, current = false, open = open, req = state.settingsReq,
