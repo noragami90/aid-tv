@@ -282,7 +282,9 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
     val leaveRail: (Boolean) -> Unit = { toTop ->
         leaving[0]?.cancel()
         leaving[0] = scope.launch {
-            if (toTop && state.tab == 1) list.scrollToItem(0)
+            // к первой карточке, как «Домой» на пульте: ряд, собравшись заново, сам ставит фокус на неё
+            suspend fun top() { state.hero = 0; list.scrollToItem(0); heroRow.scrollToItem(0) }
+            if (toTop && state.tab == 1) top()
             for (n in 0 until 10) {
                 val right = { focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Right) }
                 when {
@@ -297,7 +299,7 @@ fun HomeScreen(state: HomeState, onSettings: () -> Unit, onLogin: () -> Unit, on
                     state.tab == 1 -> when (n) {
                         0 -> runCatching { LastFocus.req?.requestFocus() }
                         1 -> right()
-                        else -> list.scrollToItem(0)
+                        else -> top()
                     }
                     // поиск: на найденный фильм, где были, иначе — в строку ввода
                     state.tab == 0 -> if (n == 0 && LastFocus.req != null) runCatching { LastFocus.req?.requestFocus() } else runCatching { contentFocus.requestFocus() }
