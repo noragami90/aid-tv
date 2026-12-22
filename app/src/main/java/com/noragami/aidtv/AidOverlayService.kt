@@ -45,6 +45,7 @@ class AidOverlayService : LifecycleService() {
         lifecycleScope.launch {
             combine(AidEvents.state, AidEvents.turn) { s, t -> s to t }.collect { (s, t) -> update(s, t) }
         }
+        lifecycleScope.launch { Duck.others(this@AidOverlayService) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

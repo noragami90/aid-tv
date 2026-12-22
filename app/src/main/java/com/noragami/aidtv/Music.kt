@@ -159,7 +159,7 @@ object AidMusic {
         })
         // Аид слушает или говорит — музыку приглушаем, как Алиса
         main.launch {
-            AidEvents.state.collect { s -> player?.volume = if (s == "listening" || s == "thinking" || s == "speaking") .15f else 1f }
+            Duck.talking.collect { t -> player?.volume = if (t) Duck.LOW else 1f }
         }
     }
 

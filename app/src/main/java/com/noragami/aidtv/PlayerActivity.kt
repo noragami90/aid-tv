@@ -105,6 +105,7 @@ class PlayerActivity : ComponentActivity() {
             .setPreferredAudioLanguage("ru").setPreferredTextLanguage("ru")
             .setSelectUndeterminedTextLanguage(false)
             .build()
+        lifecycleScope.launch { Duck.follow(player) }
         // своя панель (res/layout/aid_player_controls.xml): время — полоска — длительность, кнопки ниже
         view = (layoutInflater.inflate(R.layout.aid_player_view, null) as PlayerView).apply {
             setBackgroundColor(android.graphics.Color.BLACK)

@@ -113,6 +113,7 @@ class TvActivity : ComponentActivity() {
         origin = Pending.group.ifBlank { HERE }
         if (list.isEmpty()) { finish(); return }
         player = ExoPlayer.Builder(this).build()
+        lifecycleScope.launch { Duck.follow(player) }
         player.addListener(object : Player.Listener {
             override fun onPlayerError(e: PlaybackException) {
                 // отстали от эфира — просто встаём на «сейчас», без ошибки на экране
