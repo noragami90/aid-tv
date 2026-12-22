@@ -81,6 +81,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -401,14 +402,26 @@ private fun MusicSearch(onPlay: (AidMusic.Card, List<AidMusic.Card>) -> Unit) {
     var found by remember { mutableStateOf(emptyList<AidMusic.Section>()) }
     var status by remember { mutableStateOf("") }
     val firstKey = remember { FocusRequester() }
+    val findKey = remember { FocusRequester() }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    val asked = remember { intArrayOf(0) }              // какое нажатие «Найти» уже выполнено
+    var toResults by remember { mutableStateOf(false) } // выбрали подсказку — фокус на найденное
+    val home by AidMusic.home.collectAsState()
+    val hints = remember(q, found, home) {
+        val known = found.flatMap { it.items }.sortedBy { it.kind != "artist" } + home?.run { hero + sections.flatMap { it.items } }.orEmpty()
+        hintsFor(q, known.map { it.title })
+    }
     LaunchedEffect(q, now) {
+        val atOnce = now != asked[0]
+        asked[0] = now
         if (q.trim().length < 2) { found = emptyList(); status = ""; return@LaunchedEffect }
-        if (now == 0) delay(700)
+        if (!atOnce) delay(500)
         status = "Ищу…"
         val (secs, err) = AidMusic.search(q.trim())
+        ensureActive()   // набирают дальше — этот ответ уже не нужен
         found = secs
         status = when { err.isNotBlank() -> err; secs.isEmpty() -> "Ничего не нашлось"; else -> "" }
-        now = 0
+        if (toResults) { toResults = false; if (secs.isNotEmpty()) { delay(150); focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Down) } }
     }
     LaunchedEffect(Unit) { delay(80); runCatching { firstKey.requestFocus() } }
     // во всю ширину сразу: иначе список шириной с клавиатуру и стоит слева, пока нет результатов
@@ -422,8 +435,9 @@ private fun MusicSearch(onPlay: (AidMusic.Card, List<AidMusic.Card>) -> Unit) {
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Text(status.ifBlank { if (q.isEmpty()) "поиск по всему Spotify" else " " }, color = Dim, fontSize = 12.sp,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
-                SearchKeyboard(q, { q = it }, { now++ }, firstKey)
+                    modifier = Modifier.padding(top = 4.dp))
+                SearchHints(hints, findKey) { q = it; now++; toResults = true }
+                SearchKeyboard(q, { q = it; toResults = false }, { now++ }, firstKey, findKey)
                 Spacer(Modifier.height(14.dp))
             }
         }

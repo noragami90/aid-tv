@@ -11,11 +11,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -32,6 +35,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -42,11 +46,11 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
 
-// Поиск — как «Найдётся всё» в Алиса ТВ: строка запроса по центру сверху, под ней экранная
-// клавиатура (кириллица, латиница, цифры), ниже — найденное. Системная клавиатура не нужна.
+// Поиск — как «Найдётся всё» в Алиса ТВ: строка запроса по центру сверху, под ней
+// подсказки и экранная клавиатура (ЙЦУКЕН, QWERTY, цифры), ниже — найденное. Системная клавиатура не нужна.
 
-private val RU = listOf("АБВГДЕЖЗИЙКЛ", "МНОПРСТУФХЦЧ", "ШЩЪЫЬЭЮЯ")
-private val EN = listOf("ABCDEFGHIJKL", "MNOPQRSTUVWX", "YZ")
+private val RU = listOf("ЙЦУКЕНГШЩЗХЪ", "ФЫВАПРОЛДЖЭ", "ЯЧСМИТЬБЮ")
+private val EN = listOf("QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM")
 private val NUM = listOf("1234567890", "-:.,!?'&", "")
 private val OnWhiteKey = Color(0xFF111114)
 
@@ -57,16 +61,29 @@ fun SearchScreen(onOpen: (KpItem) -> Unit, autoFocus: Boolean = true) {
     var status by remember { mutableStateOf("") }
     var now by remember { mutableIntStateOf(0) } // «Найти» — искать сразу, без паузы
     val firstKey = remember { FocusRequester() }
+    val findKey = remember { FocusRequester() }
     val grid = rememberLazyGridState()
+    val focus = LocalFocusManager.current
+    val asked = remember { intArrayOf(0) }              // какое нажатие «Найти» уже выполнено
+    var toResults by remember { mutableStateOf(false) } // выбрали подсказку — фокус на найденное
+    val home by KinoStore.rows.collectAsState()
+    val plex by PlexStore.rows.collectAsState()
+    val hints = remember(q, found, home, plex) {
+        val known = found + home?.run { watching + hot + movies + serials + popular }.orEmpty() + plex?.run { cont + movies + shows }.orEmpty()
+        hintsFor(q, known.map { it.title } + known.map { it.original })
+    }
     LaunchedEffect(q, now) {
+        val atOnce = now != asked[0]
+        asked[0] = now
         if (q.trim().length < 2) { found = emptyList(); status = ""; return@LaunchedEffect }
-        if (now == 0) delay(600)
+        if (!atOnce) delay(400)
         status = "Ищу…"
         try {
             found = searchAll(q.trim())
             status = if (found.isEmpty()) "Ничего не нашлось" else ""
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e   // набирают дальше
         } catch (e: Exception) { status = "Поиск не удался: ${e.message}" }
-        now = 0
+        if (toResults) { toResults = false; if (found.isNotEmpty()) { delay(150); focus.moveFocus(FocusDirection.Down) } }
     }
     if (!KinoPub.loggedIn && !Plex.loggedIn) { NeedLogin(); return }
     Column(Modifier.fillMaxSize().padding(top = 26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -76,8 +93,8 @@ fun SearchScreen(onOpen: (KpItem) -> Unit, autoFocus: Boolean = true) {
             Text(q.ifEmpty { "Найдётся всё" }, color = if (q.isEmpty()) Mute else Ink, fontSize = 21.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Text(status.ifBlank { if (q.isEmpty()) "фильмы и сериалы kino.pub и Plex" else " " }, color = Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-        Spacer(Modifier.height(12.dp))
-        SearchKeyboard(q, { q = it }, { now++ }, firstKey)
+        SearchHints(hints, findKey) { q = it; now++; toResults = true }
+        SearchKeyboard(q, { q = it; toResults = false }, { now++ }, firstKey, findKey)
         Box(Modifier.fillMaxWidth().weight(1f)) {
             if (q.isEmpty()) Text("Наберите название — результаты появятся ниже", color = Dim, fontSize = 13.sp,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 28.dp))
@@ -88,9 +105,52 @@ fun SearchScreen(onOpen: (KpItem) -> Unit, autoFocus: Boolean = true) {
     LaunchedEffect(Unit) { if (autoFocus) { delay(60); runCatching { firstKey.requestFocus() } } }
 }
 
-/** Экранная клавиатура как в Алисе: русские буквы, латиница, цифры; «Найти» — искать сразу. */
+private fun hintNorm(s: String) = s.lowercase().replace('ё', 'е').trim()
+
+/** Подсказки к набранному: сначала названия, что так начинаются, потом те, где так начинается одно из слов. */
+internal fun hintsFor(q: String, known: List<String>, limit: Int = 5): List<String> {
+    val n = hintNorm(q)
+    if (n.isEmpty()) return emptyList()
+    return known.map { it.trim() }.distinctBy { hintNorm(it) }.mapNotNull { t ->
+        val x = hintNorm(t)
+        val word = x.indices.any { i -> i > 0 && !x[i - 1].isLetterOrDigit() && x.startsWith(n, i) }
+        when { x == n -> null; x.startsWith(n) -> 0 to t; word -> 1 to t; else -> null }
+    }.sortedBy { it.first }.take(limit).map { it.second }
+}
+
+/** Ряд подсказок над клавиатурой: «вверх» с верхнего ряда букв, OK — подставить и сразу искать. */
+@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-fun SearchKeyboard(q: String, onQ: (String) -> Unit, onFind: () -> Unit, firstKey: FocusRequester) {
+fun SearchHints(hints: List<String>, findKey: FocusRequester, onPick: (String) -> Unit) {
+    var inside by remember { mutableStateOf(false) }
+    var shown by remember { mutableStateOf(hints) }
+    // пока выбирают подсказку, ряд не меняем — иначе она исчезнет из-под фокуса
+    LaunchedEffect(hints, inside) { if (!inside) shown = hints }
+    // высота постоянная: клавиатура не прыгает, когда подсказки появляются
+    Row(Modifier.fillMaxWidth().height(46.dp).onFocusChanged { inside = it.hasFocus },
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+        shown.forEach { t ->
+            androidx.compose.runtime.key(t) {
+                val pick = { runCatching { findKey.requestFocus() }; onPick(t) }
+                Surface(
+                    onClick = pick, modifier = Modifier.height(30.dp).tap(pick),
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
+                    colors = ClickableSurfaceDefaults.colors(
+                        containerColor = Surf, contentColor = Mute, focusedContainerColor = Color.White, focusedContentColor = OnWhiteKey),
+                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+                ) {
+                    Box(Modifier.height(30.dp).widthIn(max = 160.dp).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                        Text(t, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Экранная клавиатура как в Алисе: ЙЦУКЕН, QWERTY, цифры; «Найти» — искать сразу. */
+@Composable
+fun SearchKeyboard(q: String, onQ: (String) -> Unit, onFind: () -> Unit, firstKey: FocusRequester, findKey: FocusRequester) {
     var layout by remember { mutableIntStateOf(0) } // 0 — русские, 1 — латиница, 2 — цифры
     val rows = when (layout) { 1 -> EN; 2 -> NUM; else -> RU }
     Column(verticalArrangement = Arrangement.spacedBy(3.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -104,7 +164,7 @@ fun SearchKeyboard(q: String, onQ: (String) -> Unit, onFind: () -> Unit, firstKe
                     1 -> Key(if (layout == 1) "RU" else "EN", 52.dp) { layout = if (layout == 1) 0 else 1 }
                     else -> {
                         Key("пробел", 96.dp) { if (q.isNotEmpty() && !q.endsWith(" ")) onQ("$q ") }
-                        Key("НАЙТИ", 72.dp) { if (q.trim().length >= 2) onFind() }
+                        Key("НАЙТИ", 72.dp, req = findKey) { if (q.trim().length >= 2) onFind() }
                         Key(if (layout == 2) "АБВ" else "&123", 60.dp) { layout = if (layout == 2) 0 else 2 }
                     }
                 }
